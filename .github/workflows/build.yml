@@ -1,8 +1,9 @@
-name: Build and publish Windows app
+name: Build and publish (Windows and Linux)
 
 # Every push to main builds and tests the app.
 # If ducker/version.py has a version that hasn't been released yet, this also creates the
-# vX.Y.Z tag and GitHub release and attaches SpotifyDucker-win64.zip (the app folder) plus SHA-256 files.
+# vX.Y.Z tag and GitHub release and attaches SpotifyDucker-win64.zip and SpotifyDucker-linux-x64.tar.gz
+# (the app folders) plus SHA-256 files.
 # So a release happens only when someone raises the version number (AJ approves each bump).
 
 on:
@@ -18,8 +19,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -44,17 +47,6 @@ jobs:
           $v = (Select-String -Path $f -Pattern '^__version__ = "(.+)"').Matches[0].Groups[1].Value
           "version=$v" >> $env:GITHUB_OUTPUT
           Write-Host "Version $v"
-
-      - name: Is this version already released?
-        id: rel
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view "v${{ steps.ver.outputs.version }}" --repo "${{ github.repository }}" *> $null
-          if ($LASTEXITCODE -eq 0) { "new=false" >> $env:GITHUB_OUTPUT; Write-Host "Already released." }
-          else { "new=true" >> $env:GITHUB_OUTPUT; Write-Host "New version: will publish." }
-          exit 0
 
       - name: Build the app folder (one process, fast start)
         run: >
@@ -85,19 +77,91 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SpotifyDucker
+          name: windows
           path: out/*
 
-      - name: Publish release v${{ steps.ver.outputs.version }}
-        if: steps.rel.outputs.new == 'true' && github.ref == 'refs/heads/main'
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: System libraries (tray menu through AppIndicator, GTK, Tk)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgirepository-2.0-dev gir1.2-girepository-3.0 libcairo2-dev pkg-config \
+            gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 python3-tk xvfb
+
+      - name: Install libraries
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-build.txt pytest
+
+      - name: Test the logic
+        run: python -m pytest -q tests
+
+      - name: Point "Check for updates" at this repository
+        run: sed -i 's|^UPDATE_REPO = .*|UPDATE_REPO = "${{ github.repository }}"|' ducker/version.py
+
+      - name: Build the app folder
+        run: >
+          xvfb-run -a pyinstaller --noconfirm --clean --onedir --windowed
+          --name SpotifyDucker
+          --collect-data customtkinter --collect-submodules pystray
+          --hidden-import PIL._tkinter_finder --hidden-import gi.repository.AyatanaAppIndicator3
+          run.pyw
+
+      - name: Pack the folder and write the SHA-256 fingerprint
+        run: |
+          mkdir -p out
+          tar -C dist -czf out/SpotifyDucker-linux-x64.tar.gz SpotifyDucker
+          (cd out && sha256sum SpotifyDucker-linux-x64.tar.gz > SpotifyDucker-linux-x64.tar.gz.sha256)
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: out/*
+
+  publish:
+    needs: [windows, linux]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this version already released?
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ needs.windows.outputs.version }}" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            echo "new=false" >> "$GITHUB_OUTPUT"; echo "Already released."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"; echo "New version: will publish."
+          fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.rel.outputs.new == 'true'
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Publish release v${{ needs.windows.outputs.version }}
+        if: steps.rel.outputs.new == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.ver.outputs.version }}
+          tag_name: v${{ needs.windows.outputs.version }}
           target_commitish: ${{ github.sha }}
-          name: Spotify Ducker ${{ steps.ver.outputs.version }}
+          name: Spotify Ducker ${{ needs.windows.outputs.version }}
           body_path: RELEASE_NOTES.md
           files: |
             out/SpotifyDucker-win64.zip
             out/SpotifyDucker-win64.zip.sha256
             out/SpotifyDucker.exe
             out/SpotifyDucker.exe.sha256
+            out/SpotifyDucker-linux-x64.tar.gz
+            out/SpotifyDucker-linux-x64.tar.gz.sha256

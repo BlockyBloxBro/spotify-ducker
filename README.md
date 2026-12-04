@@ -1,8 +1,8 @@
 # Spotify Ducker
 
-A small Windows tray app. When another app starts making sound (a video in your browser, a Teams or Discord call, a game), it lowers or pauses your music. When that sound stops, it brings the music back.
+A small tray app for Windows and Linux. When another app starts making sound (a video in your browser, a Teams or Discord call, a game), it lowers or pauses your music. When that sound stops, it brings the music back.
 
-Version 0.2. It has been tested with simulated audio but **not yet on a real Windows PC**, so expect a few rough edges.
+The Windows version is in use on real PCs. The Linux version has been tested with real PulseAudio streams in a test machine, but not yet on a desktop, so expect a few rough edges there.
 
 ## Get it running
 
@@ -25,7 +25,24 @@ To try changes without rebuilding, double-click `run-from-source.bat` instead.
 
 ### Option B: let GitHub build it
 
-If you put this folder in a GitHub repository, the included workflow (`.github/workflows/build.yml`) builds the app on GitHub's Windows machines on every push. Open the repository's **Actions** tab, click the latest run, and download **SpotifyDucker** under Artifacts.
+If you put this folder in a GitHub repository, the included workflow (`.github/workflows/build.yml`) builds the app on GitHub's Windows and Linux machines on every push. Open the repository's **Actions** tab, click the latest run, and download **windows** or **linux** under Artifacts.
+
+### Linux
+
+Works with PipeWire (through its PulseAudio layer) or PulseAudio, on a 64-bit desktop from about 2024 or newer (built on Ubuntu 24.04). Download `SpotifyDucker-linux-x64.tar.gz` from the latest release, then:
+
+```
+tar -xzf SpotifyDucker-linux-x64.tar.gz
+./SpotifyDucker/SpotifyDucker
+```
+
+The tray icon uses AppIndicator. On GNOME, install the "AppIndicator and KStatusNotifierItem Support" extension if the icon doesn't show. Differences from Windows:
+- Music is paused and resumed through MPRIS, the standard media controls that Spotify and most players support.
+- Settings and the log live in `~/.config/SpotifyDucker`. "Start at login" adds `~/.config/autostart/SpotifyDucker.desktop`.
+- The on/off hotkey is Windows-only. Use the tray menu instead.
+- Strict mode (Settings > Options) stops reading loudness entirely and counts an app as playing whenever its stream is running.
+
+To run from source: `pip install -r requirements.txt` (PyGObject needs `libgirepository-2.0-dev` and `libcairo2-dev`), then `python3 run.pyw`.
 
 ## Using it
 
@@ -48,7 +65,7 @@ The menu has **On** (also the hotkey, Ctrl+Alt+M by default), **Quick levels** (
 - **App rules**
   - Give any app its own rule: *Lower music* (optionally to its own level), *Pause music*, *Ignore*, or *Use main setting*. Add apps by typing the name or with **Browse for .exe**.
 - **Games:** one setting for all games. By default, games lower the music to 60% instead of stopping it, because game sound never stops. Games in Steam, Epic, GOG, Xbox, EA, Ubisoft, Riot, Battle.net, itch and Amazon folders are found automatically. Add others with **Browse for .exe**. An app with its own rule on the Apps tab uses that rule instead.
-- **Playing now:** a live list of every app with sound open and how the app treats it. Select one to make a rule, add it to Games, or mark it as a music player.
+- **Playing now:** a live list of every app with sound open, its loudness right now (bar and percentage), and how the app treats it. Apps muted in the volume mixer count as silent. Select one to make a rule, add it to Games, or mark it as a music player.
 - **Schedule:** quiet hours (for example 22:00 to 07:00) and snooze buttons.
 - **Activity:** a short history of what the app did and why ("Paused Spotify for ms-teams"), to help fix rules that misfire. It stays on your PC and is capped at about 256 KB.
 - **Options:** the on/off hotkey, Start with Windows, the list of music players (Spotify, Apple Music, iTunes and YouTube Music desktop by default), **Export / Import** settings to move them to another PC, and **Check for updates**.
@@ -75,6 +92,7 @@ The app is built to touch as little as possible:
 - **Test sound and import/export:** the test chime plays through the app's own audio like any app's sound. Import and export read or write only the one file you pick.
 - **Files:** settings live in `%APPDATA%\SpotifyDucker\settings.json`, plus a small `log.txt` (capped at about 256 KB) in the same folder. **Browse for .exe** saves only the name you picked. It never scans your drives.
 - **Registry:** only if you turn on **Start with Windows**, one value under your own `HKCU\...\CurrentVersion\Run` key. Turning it off removes the value.
+- **On Linux:** it asks PulseAudio or PipeWire for the list of app streams and a peak-level number for each (the same meter your sound settings show; no audio is received or saved, and Strict mode turns even this off). It sets your music players' stream volume, pauses and resumes through MPRIS, keeps its files in `~/.config/SpotifyDucker`, and stages updates in `~/.cache/SpotifyDucker/staging`. It runs as your normal user and needs no extra permissions.
 
 To remove the app, quit it, untick Start with Windows first if you turned it on, then delete the .exe and the `%APPDATA%\SpotifyDucker` folder.
 

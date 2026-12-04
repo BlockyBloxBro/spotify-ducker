@@ -209,7 +209,7 @@ def apply_update(target_dir: str) -> None:
     dst_internal = os.path.join(target_dir, "_internal")
     if os.path.isdir(dst_internal):
         _retry(shutil.rmtree, dst_internal)
-    _retry(shutil.copytree, src_internal, dst_internal)
+    _retry(lambda: shutil.copytree(src_internal, dst_internal, symlinks=True))
     _retry(shutil.copy2, sys.executable, os.path.join(target_dir, EXE_NAME))
     stage = os.path.dirname(src_dir)
     subprocess.Popen([os.path.join(target_dir, EXE_NAME), "--cleanup-staging", stage],
