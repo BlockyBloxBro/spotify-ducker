@@ -11,12 +11,12 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from . import ui_theme as T
-from .settings_common import CLASSIC, MODERN, SettingsActions
+from .settings_common import ABOUT_ACCESS, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
 from .settings import DEFAULT, FADE, IGNORE, PAUSE, AppRule, Settings, normalize_name, parse_hhmm
 
 SHORT = {DEFAULT: "Main setting", FADE: "Lower music", PAUSE: "Pause music", IGNORE: "Ignore"}
 SHORT_TO_ACTION = {v: k for k, v in SHORT.items()}
-PAGES = ["General", "App rules", "Games", "Playing now", "Schedule", "Options", "Activity"]
+PAGES = ["General", "App rules", "Games", "Playing now", "Schedule", "Options", "Activity", "About"]
 ROW_BG = ("#f6f7f9", "#252c3b")
 
 
@@ -62,7 +62,7 @@ class SettingsWindow(SettingsActions):
         builders = {
             "General": self._general, "App rules": self._rules, "Games": self._games,
             "Playing now": self._live, "Schedule": self._schedule, "Options": self._options,
-            "Activity": self._activity,
+            "Activity": self._activity, "About": self._about,
         }
         for name in PAGES:
             page = ctk.CTkScrollableFrame(self.content, fg_color="transparent", corner_radius=0)
@@ -565,6 +565,31 @@ class SettingsWindow(SettingsActions):
         path = self._ask_exe("Pick the music app's .exe")
         if path and self._add_unique(self.s.music_players, path):
             self._fill_players()
+
+    # -------------------------------------------------------------- About
+    def _about(self, page):
+        from .version import UPDATE_REPO, __version__
+        c = self._card(page)
+        head = ctk.CTkFrame(c, fg_color="transparent")
+        head.grid(row=self._row(c), column=0, columnspan=3, sticky="w", padx=18, pady=(16, 6))
+        try:
+            from .icons import WATCHING, make_icon
+            self._about_logo = ctk.CTkImage(make_icon(WATCHING, 128), size=(56, 56))
+            ctk.CTkLabel(head, image=self._about_logo, text="").pack(side="left")
+        except Exception:
+            pass
+        t = ctk.CTkFrame(head, fg_color="transparent")
+        t.pack(side="left", padx=14)
+        ctk.CTkLabel(t, text="Spotify Ducker", font=T.font(18, "bold"), anchor="w").pack(anchor="w")
+        ctk.CTkLabel(t, text=f"Version {__version__}", text_color=T.MUTED, anchor="w").pack(anchor="w")
+        for title, text in (("What it does", ABOUT_WHAT), ("What it can access", "It reads " + ABOUT_ACCESS.split(": ", 1)[1])):
+            ctk.CTkLabel(c, text=title, font=T.font(14, "bold"), anchor="w").grid(
+                row=self._row(c), column=0, columnspan=3, sticky="w", padx=18, pady=(10, 0))
+            ctk.CTkLabel(c, text=text, font=T.font(13), anchor="w", justify="left", wraplength=600).grid(
+                row=self._row(c), column=0, columnspan=3, sticky="w", padx=18, pady=(2, 4))
+        if UPDATE_REPO:
+            ctk.CTkLabel(c, text=f"Source code: github.com/{UPDATE_REPO}", text_color=T.MUTED, anchor="w").grid(
+                row=self._row(c), column=0, columnspan=3, sticky="w", padx=18, pady=(8, 16))
 
     # ----------------------------------------------------------- Activity
     def _activity(self, page):

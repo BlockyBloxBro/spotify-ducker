@@ -11,7 +11,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 from .settings import (ACTION_LABELS, ACTIONS, DEFAULT, FADE, IGNORE, PAUSE, AppRule, Settings,
                        normalize_name, parse_hhmm)
-from .settings_common import CLASSIC, MODERN, SettingsActions
+from .settings_common import ABOUT_ACCESS, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
 
 LABEL_TO_ACTION = {v: k for k, v in ACTION_LABELS.items()}
 GAME_ACTIONS = [FADE, PAUSE, IGNORE, DEFAULT]
@@ -62,6 +62,7 @@ class ClassicSettingsWindow(SettingsActions):
         self._schedule_tab()
         self._options_tab(get_startup())
         self._activity_tab()
+        self._about_tab()
 
         bar = ttk.Frame(self.win)
         bar.pack(fill="x", padx=10, pady=10)
@@ -95,7 +96,7 @@ class ClassicSettingsWindow(SettingsActions):
 
     def show_tab(self, name):
         tabs = {"General": 0, "App rules": 1, "Games": 1, "Playing now": 1, "Schedule": 2,
-                "Options": 3, "Activity": 4, "activity": 4}
+                "Options": 3, "Activity": 4, "activity": 4, "About": 5}
         self.nb.select(tabs.get(name, 0))
         if name == "Games":
             self.sub_nb.select(1)
@@ -492,6 +493,17 @@ class ClassicSettingsWindow(SettingsActions):
             os.startfile(self._log.path())  # type: ignore[attr-defined]
         except Exception:
             pass
+
+    # -------------------------------------------------------------- About
+    def _about_tab(self):
+        from .version import UPDATE_REPO, __version__
+        f = ttk.Frame(self.nb, padding=14)
+        self.nb.add(f, text="About")
+        ttk.Label(f, text=f"Spotify Ducker, version {__version__}", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(f, text=ABOUT_WHAT, wraplength=700, justify="left").pack(anchor="w", pady=(10, 0))
+        ttk.Label(f, text=ABOUT_ACCESS, wraplength=700, justify="left").pack(anchor="w", pady=(10, 0))
+        if UPDATE_REPO:
+            ttk.Label(f, text=f"Source code: github.com/{UPDATE_REPO}", style="Hint.TLabel").pack(anchor="w", pady=(12, 0))
 
     # --------------------------------------------------------------- save
     def save(self):

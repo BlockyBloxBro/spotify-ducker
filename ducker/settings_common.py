@@ -12,6 +12,22 @@ from .settings import Settings, normalize_name
 
 MODERN, CLASSIC = "modern", "classic"
 
+ABOUT_WHAT = (
+    "Spotify Ducker sits in your system tray and listens to the Windows volume mixer's level meters. "
+    "When another app starts making sound, such as a video, a call or a game, it lowers or pauses your "
+    "music, then brings it back a few seconds after that sound stops. Your rules decide what each app does."
+)
+
+ABOUT_ACCESS = (
+    "What it can access: the volume mixer's loudness readings for each app, and the volume of your music "
+    "players only. It never records or hears any audio, and never touches your microphone. It pauses and "
+    "resumes music through Windows' own media controls. It listens for one hotkey that you choose, and no "
+    "other keys. It keeps its settings and a small activity log in your AppData folder. It adds itself to "
+    "your sign-in startup only if you turn on Start with Windows. It opens only the files you pick, for "
+    "Browse, Import and Export. It runs without admin rights, and it uses the internet only when you press "
+    "Check for updates, which asks GitHub for a newer version and downloads one only if you say yes."
+)
+
 
 class SettingsActions:
     # Each window sets: win, s, store, on_saved, request_quit, play_test
