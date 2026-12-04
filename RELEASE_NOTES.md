@@ -2,7 +2,10 @@
 **Linux (new):** `SpotifyDucker-linux-x64.tar.gz`. Unpack it and run `SpotifyDucker/SpotifyDucker`. Needs PipeWire or PulseAudio; see the README for details.
 Each download has a `.sha256` fingerprint next to it.
 
-Already on 0.2.0, 0.3.0 or 0.4.0? Open Settings > Options > **Check for updates**.
+Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
+
+What's new in 0.4.2:
+- New **Copy debug info** button on the Playing now page. It records 4 seconds of raw meter readings for each app (meter, the app's volume, mute, checks per second), shows them and copies them so you can paste them into a bug report. Nothing is sent anywhere.
 
 What's new in 0.4.1:
 - Playing now's loudness meter now follows each app's own volume, including Spotify's in-app slider. Windows measures loudness before an app's volume, so the meter used to ignore it.
