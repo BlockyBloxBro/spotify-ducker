@@ -2,7 +2,11 @@
 **Linux (new):** `SpotifyDucker-linux-x64.tar.gz`. Unpack it and run `SpotifyDucker/SpotifyDucker`. Needs PipeWire or PulseAudio; see the README for details.
 Each download has a `.sha256` fingerprint next to it.
 
-Already on 0.2.0 or 0.3.0? Open Settings > Options > **Check for updates**.
+Already on 0.2.0, 0.3.0 or 0.4.0? Open Settings > Options > **Check for updates**.
+
+What's new in 0.4.1:
+- Playing now's loudness meter now follows each app's own volume, including Spotify's in-app slider. Windows measures loudness before an app's volume, so the meter used to ignore it.
+- Music you've turned way down still counts as playing, so lowering and pausing keep working.
 
 What's new in 0.4.0:
 - **Linux version**: lowers or pauses music through PipeWire/PulseAudio and MPRIS, with the same settings, rules, tray menu and update button. The on/off hotkey is Windows-only for now.
