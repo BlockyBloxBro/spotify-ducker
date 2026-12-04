@@ -396,6 +396,17 @@ class SettingsWindow(SettingsActions):
         self._live_empty = None
         self._live_first = self.live_card._next_row
 
+        c = self._card(page, "Troubleshooting",
+                       "If a meter looks wrong, press this, then move Spotify's own volume slider (for example "
+                       "from 100% to 20%) during the 4 seconds. It copies the raw readings so you can paste them "
+                       "into a bug report. Nothing is sent anywhere.")
+        r = self._row(c)
+        T.ghost_button(c, "Copy debug info", lambda: self._copy_debug(
+            lambda t: self.debug_lbl.configure(text=t))).grid(row=r, column=0, sticky="w", padx=18, pady=(10, 16))
+        self.debug_lbl = ctk.CTkLabel(c, text="", text_color=T.MUTED, font=T.font(12), wraplength=380,
+                                      justify="left", anchor="w")
+        self.debug_lbl.grid(row=r, column=1, columnspan=2, sticky="w")
+
     def _refresh_live(self):
         try:
             if not self.win.winfo_exists():

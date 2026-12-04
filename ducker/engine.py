@@ -90,6 +90,9 @@ class Engine:
         self._recovery_done = False
         self._last_status_check = -1e9
         self._pending_saved: dict = dict(store.current.pending_restore)
+        self._dbg_request: Optional[float] = None   # set by the settings window ("Copy debug info")
+        self._dbg: Optional[dict] = None
+        self.debug_result: Optional[str] = None
 
     # ------------------------------------------------------------------ loop
     def run(self, stop: threading.Event) -> None:
@@ -113,7 +116,64 @@ class Engine:
         if now - self._last_eval >= self.EVAL_S - 0.005:
             self._last_eval = now
             self._evaluate(now)
+            self._debug_sample(now)
         self._apply_fade(now)
+
+    # ------------------------------------------------------------ debug info
+    def request_debug(self, seconds: float = 4.0) -> None:
+        """Called from the UI thread. The engine thread records raw readings for a few seconds;
+        the text then appears in debug_result. Nothing leaves the PC."""
+        self.debug_result = None
+        self._dbg_request = seconds
+
+    def _debug_sample(self, now: float) -> None:
+        if self._dbg_request is not None:
+            self._dbg = {"t0": now, "until": now + self._dbg_request, "evals": 0, "rows": {}, "refreshes": 0,
+                         "sessions": set()}
+            self._dbg_request = None
+        d = self._dbg
+        if d is None:
+            return
+        d["evals"] += 1
+        for sess in self._sessions:
+            fn = getattr(sess, "debug", None)
+            try:
+                info = fn() if fn else {"shown": sess.peak(), "volume": sess.get_volume()}
+            except Exception as exc:
+                info = {"error": repr(exc)}
+            d["sessions"].add(sess.key)
+            row = d["rows"].setdefault(sess.key, {"name": sess.name, "first": info, "last": info, "max": {}, "min": {}})
+            row["last"] = info
+            for k in ("raw", "shown", "volume"):
+                v = info.get(k)
+                if isinstance(v, float):
+                    row["max"][k] = max(v, row["max"].get(k, v))
+                    row["min"][k] = min(v, row["min"].get(k, v))
+        if now >= d["until"]:
+            self._dbg = None
+            self.debug_result = self._debug_text(d, now)
+
+    def _debug_text(self, d: dict, now: float) -> str:
+        import platform
+        import sys as _sys
+        from .version import __version__
+        secs = max(0.001, now - d["t0"])
+        s = self.store.current
+        lines = [f"Spotify Ducker {__version__} on {platform.platform()} (packaged: {bool(getattr(_sys, 'frozen', False))})",
+                 f"Checks per second: {d['evals'] / secs:.1f}   state: {self.state}   mode: {s.mode}",
+                 f"Music players: {', '.join(s.music_players)}",
+                 f"Audio sessions seen: {len(d['sessions'])}", ""]
+
+        def fmt(v):
+            return f"{v:.3f}" if isinstance(v, float) else str(v)
+        for key, r in sorted(d["rows"].items(), key=lambda kv: kv[1]["name"].lower()):
+            last = r["last"]
+            extra = "  ".join(f"{k}={fmt(v)}" for k, v in last.items() if k not in ("raw", "shown", "volume"))
+            rng = "  ".join(f"{k} {fmt(r['min'][k])}..{fmt(r['max'][k])}" for k in ("raw", "shown", "volume")
+                            if k in r["max"])
+            errs = "  ".join(f"{k}={v}" for k, v in last.items() if isinstance(v, str) and v.startswith("error"))
+            lines.append(f"{r['name']}: {rng}  {extra}" + (f"  {errs}" if errs and errs not in extra else ""))
+        return "\n".join(lines)
 
     # --------------------------------------------------------------- helpers
     def _classify(self, sess, s: Settings):

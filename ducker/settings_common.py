@@ -148,6 +148,53 @@ class SettingsActions:
         self.win.after(9000, lambda: self._set_test_status(""))
 
     # ---------------------------------------------------------- updates
+    # ------------------------------------------------------------ debug info
+    def _copy_debug(self, on_status=lambda text: None):
+        """Record raw meter readings for a few seconds, then show them and copy them to the clipboard."""
+        engine = getattr(self, "get_engine", lambda: None)()
+        if engine is None:
+            on_status("The app isn't running its checks yet.")
+            return
+        engine.request_debug(4.0)
+        on_status("Recording for 4 seconds... move Spotify's volume slider now.")
+
+        def poll(tries=0):
+            text = engine.debug_result
+            if text is None and tries < 60:
+                self.win.after(200, lambda: poll(tries + 1))
+                return
+            if text is None:
+                on_status("No readings came back.")
+                return
+            try:
+                self.win.clipboard_clear()
+                self.win.clipboard_append(text)
+            except Exception:
+                pass
+            on_status("Debug info copied. Paste it into the chat.")
+            self._show_text("Debug info", text)
+
+        self.win.after(200, poll)
+
+    def _show_text(self, title, text):
+        import tkinter as tk
+        top = tk.Toplevel(self.win)
+        top.title(title)
+        top.transient(self.win)
+        box = tk.Text(top, width=110, height=min(30, text.count("\n") + 3), wrap="none", font=("Consolas", 10))
+        box.insert("1.0", text)
+        box.configure(state="disabled")
+        box.pack(fill="both", expand=True, padx=8, pady=(8, 4))
+
+        def copy():
+            top.clipboard_clear()
+            top.clipboard_append(text)
+
+        bar = tk.Frame(top)
+        bar.pack(fill="x", padx=8, pady=(0, 8))
+        tk.Button(bar, text="Copy", command=copy, width=10).pack(side="right", padx=4)
+        tk.Button(bar, text="Close", command=top.destroy, width=10).pack(side="right")
+
     def _background(self, work, done):
         """Run network work off the UI thread, then call done(result, error) on the UI thread."""
         box = {}

@@ -52,8 +52,9 @@ def exe_path_for_pid(pid: int) -> str:
 
 
 class Session:
-    def __init__(self, key, name, exe_path, is_system, ctl2):
+    def __init__(self, key, name, exe_path, is_system, ctl2, pid=0):
         self.key, self.name, self.exe_path, self.is_system = key, name, exe_path, is_system
+        self.pid = pid
         self._ctl = ctl2
         self._meter = None
         self._vol = None
@@ -80,6 +81,28 @@ class Session:
             except Exception:
                 pass
         return value
+
+    def debug(self) -> dict:
+        """Raw readings for "Copy debug info" (Settings > Playing now). Errors are shown, not hidden."""
+        d = {"pid": self.pid, "session": self.key.split("|")[-1][-60:]}
+        try:
+            d["state"] = {0: "inactive", 1: "active", 2: "expired"}.get(int(self._ctl.GetState()), "?")
+        except Exception as exc:
+            d["state"] = f"error {exc!r}"
+        try:
+            if self._meter is None:
+                self._meter = self._ctl.QueryInterface(IAudioMeterInformation)
+            d["raw"] = float(self._meter.GetPeakValue())
+        except Exception as exc:
+            d["raw"] = f"error {exc!r}"
+        try:
+            vol = self._volume_iface()
+            d["volume"] = float(vol.GetMasterVolume())
+            d["mute"] = bool(vol.GetMute())
+        except Exception as exc:
+            d["volume"] = f"error {exc!r}"
+        d["shown"] = self.peak()
+        return d
 
     def _volume_iface(self):
         if self._vol is None:
@@ -165,7 +188,7 @@ class AudioBackend:
                         inst = ctl2.GetSessionInstanceIdentifier()
                     except Exception:
                         inst = str(pid)
-                    out.append(Session(f"{dev_id}|{inst}", name, path, system, ctl2))
+                    out.append(Session(f"{dev_id}|{inst}", name, path, system, ctl2, pid))
             except Exception as exc:
                 failed = True
                 log.write(f"Reading an output device failed (will re-scan): {exc!r}")

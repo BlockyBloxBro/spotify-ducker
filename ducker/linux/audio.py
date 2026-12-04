@@ -44,6 +44,10 @@ class Session:
         gain = (v ** 3) if v else 0.0
         return min(1.0, value / gain) if gain > 1e-4 else value
 
+    def debug(self) -> dict:
+        return {"stream": self.index, "corked": self.corked, "shown": self.peak(),
+                "raw": self.raw_peak(), "volume": self.get_volume()}
+
     def get_volume(self):
         try:
             si = self._b.pulse.sink_input_info(self.index)

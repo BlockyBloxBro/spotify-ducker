@@ -201,6 +201,7 @@ class App:
             play_test=testsound.play,
             request_quit=lambda: self.ui.put("quit"),
         )
+        self.settings_window.get_engine = lambda: self.engine
 
     def quit(self):
         log.write("Quitting; putting the music back.")
