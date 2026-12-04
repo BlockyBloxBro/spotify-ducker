@@ -30,7 +30,7 @@ If you put this folder in a GitHub repository, the included workflow (`.github/w
 | Icon | Meaning |
 |---|---|
 | Teal sound bars | Watching |
-| Short amber bars with a down arrow | Music is lowered |
+| Short amber bars | Music is lowered |
 | Blue pause sign | Music is paused |
 | Grey bars with a slash | Off, snoozed or quiet hours |
 
@@ -38,7 +38,7 @@ Hover over the icon to see what it's doing right now and why, for example "Lower
 
 The menu has **On** (also the hotkey, Ctrl+Alt+M by default), **Quick levels** (pick an app and slide how low the music goes while it plays; saves as you slide), **Snooze** (15 minutes, 1 hour, 3 hours), **When other audio plays** (lower or pause), **Settings**, **Activity log**, and **Quit**. Quitting always puts your music back first.
 
-**Settings** (follows Windows' light or dark mode; Ctrl+Z or the Undo button reverts rule changes):
+**Settings** come in two styles. Pick one under Options > Window style: **Modern** (the default, which follows Windows' light or dark mode) or **Classic** (the old-school grey look). Both have every feature, and Ctrl+Z or the Undo button reverts rule changes.
 
 - **General:** lower or pause, how low (default 20%), fade speeds, how long to wait before bringing music back (default 3 s), the short-sound filter (sounds under 0.5 s, such as notification dings, are ignored), and **Play test sound**: start your music, press it, and watch the music dip and come back.
 - **App rules**
@@ -93,7 +93,9 @@ ducker/
   media.py            pause/play through Windows media controls (winrt)
   winextras.py        hotkey, start with Windows, single instance
   settings.py         settings and their defaults
-  settings_window.py  the settings window (CustomTkinter)
+  settings_window.py  the Modern settings window (CustomTkinter)
+  classic_window.py   the Classic settings window (plain Tkinter)
+  settings_common.py  undo, test, import/export and updates, shared by both
   popups.py           Quick levels and first-run setup
   testsound.py        the test chime
   updater.py          the manual "Check for updates" (only network code)

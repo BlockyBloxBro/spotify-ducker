@@ -112,6 +112,7 @@ class Settings:
     hotkey: str = "ctrl+alt+m"
 
     setup_done: bool = False            # first-run setup finished
+    ui_style: str = "modern"            # "modern" or "classic" windows
 
     # Music volumes before a duck, so they can be put back after a crash.
     pending_restore: dict = field(default_factory=dict)
@@ -148,6 +149,8 @@ class Settings:
             self.quiet_start = "22:00"
         if parse_hhmm(self.quiet_end) is None:
             self.quiet_end = "07:00"
+        if self.ui_style not in ("modern", "classic"):
+            self.ui_style = "modern"
         if not isinstance(self.pending_restore, dict):
             self.pending_restore = {}
         return self

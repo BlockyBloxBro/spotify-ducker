@@ -157,25 +157,31 @@ class App:
             pass
         self.root.after(150, self._pump)
 
+    def _classic(self):
+        return self.store.current.ui_style == "classic"
+
     def _open_quick(self):
-        from .popups import QuickLevels
+        from .popups import ClassicQuickLevels, QuickLevels
         try:
             if self.quick is not None and self.quick.win.winfo_exists():
                 self.quick.win.lift()
                 return
         except tk.TclError:
             pass
-        self.quick = QuickLevels(self.root, self.store,
+        cls = ClassicQuickLevels if self._classic() else QuickLevels
+        self.quick = cls(self.root, self.store,
                                  lambda: list(self.engine.snapshot) if self.engine else [], self._tk_icon)
 
     def _open_setup(self):
-        from .popups import FirstRunSetup
-        FirstRunSetup(self.root, self.store, self.win.set_start_with_windows,
+        from .popups import ClassicFirstRunSetup, FirstRunSetup
+        cls = ClassicFirstRunSetup if self._classic() else FirstRunSetup
+        cls(self.root, self.store, self.win.set_start_with_windows,
                       on_done=lambda: self.icon.notify("I'm by the clock. Right-click me for options.",
                                                        "Spotify Ducker is ready"),
                       icon_image=self._tk_icon)
 
     def _open_settings(self):
+        from .classic_window import ClassicSettingsWindow
         from .settings_window import SettingsWindow
         if self.settings_window is not None:
             try:
@@ -186,7 +192,8 @@ class App:
                     return
             except tk.TclError:
                 pass
-        self.settings_window = SettingsWindow(
+        cls = ClassicSettingsWindow if self._classic() else SettingsWindow
+        self.settings_window = cls(
             self.root, self.store,
             get_snapshot=lambda: list(self.engine.snapshot) if self.engine else [],
             on_saved=self._apply_hotkey,

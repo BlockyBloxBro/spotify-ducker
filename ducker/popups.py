@@ -13,6 +13,23 @@ MAIN = "All other apps (main level)"
 GAMES = "Games"
 
 
+def quick_targets(store, get_snapshot):
+    s = store.current
+    targets = [MAIN, GAMES]
+    targets += [r.app for r in sorted(s.rules, key=lambda r: r.app.lower())]
+    for row in sorted(get_snapshot(), key=lambda r: -r.peak):
+        if (not s.is_music_player(row.name) and not row.role.startswith("Ignored")
+                and row.name.lower() not in [t.lower() for t in targets]):
+            targets.append(row.name)
+    return targets
+
+
+def _place_near_tray(win, w, h):
+    x = win.winfo_screenwidth() - w - 24
+    y = win.winfo_screenheight() - h - 90  # just above the taskbar, near the tray
+    win.geometry(f"{w}x{h}+{x}+{y}")
+
+
 class QuickLevels:
     """Pick an app and slide how low the music goes while it plays. Saves as you slide."""
 
@@ -23,22 +40,13 @@ class QuickLevels:
         self.win.title("Quick levels")
         self.win.resizable(False, False)
         self.win.attributes("-topmost", True)
-        w, h = 380, 250
-        x = self.win.winfo_screenwidth() - w - 24
-        y = self.win.winfo_screenheight() - h - 90  # just above the taskbar, near the tray
-        self.win.geometry(f"{w}x{h}+{x}+{y}")
+        _place_near_tray(self.win, 380, 250)
         if icon_image is not None:
             self.win.after(250, lambda: self.win.iconphoto(False, icon_image))
         self.win.bind("<Escape>", lambda e: self.close())
         self._save_job = None
 
-        s = store.current
-        targets = [MAIN, GAMES]
-        targets += [r.app for r in sorted(s.rules, key=lambda r: r.app.lower())]
-        for row in sorted(get_snapshot(), key=lambda r: -r.peak):
-            if (not s.is_music_player(row.name) and not row.role.startswith("Ignored")
-                    and row.name.lower() not in [t.lower() for t in targets]):
-                targets.append(row.name)
+        targets = quick_targets(store, get_snapshot)
 
         card = ctk.CTkFrame(self.win, corner_radius=12)
         card.pack(fill="both", expand=True, padx=12, pady=12)
@@ -65,6 +73,12 @@ class QuickLevels:
         self._load()
         self.win.after(150, self.win.focus_force)
 
+    def _set_value(self, text):
+        self.value.configure(text=text)
+
+    def _set_note(self, text):
+        self.note.configure(text=text)
+
     def _current_level(self):
         s, t = self.store.current, self.target.get()
         if t == MAIN:
@@ -84,12 +98,16 @@ class QuickLevels:
 
     def _load(self):
         level, note = self._current_level()
+        self._loading = True
         self.slider.set(level)
-        self.value.configure(text=f"{level}%")
-        self.note.configure(text=note)
+        self._loading = False
+        self._set_value(f"{level}%")
+        self._set_note(note)
 
     def _changed(self, v):
-        self.value.configure(text=f"{int(round(v))}%")
+        if getattr(self, "_loading", False):
+            return
+        self._set_value(f"{int(round(float(v)))}%")
         if self._save_job:
             self.win.after_cancel(self._save_job)
         self._save_job = self.win.after(300, self._save)
@@ -111,7 +129,7 @@ class QuickLevels:
                     rule.level, rule.action = level, FADE
 
         self.store.update(apply)
-        self.note.configure(text="Saved.")
+        self._set_note("Saved.")
 
     def close(self):
         if self._save_job:
@@ -241,16 +259,156 @@ class FirstRunSetup:
                      text_color=T.MUTED).pack(anchor="w", padx=20, pady=(16, 0))
 
     def finish(self):
-        s = self.s
-        s.mode = FADE if self.mode.get() == "Lower the music" else PAUSE
-        s.duck_level = int(self.level.get())
-        chosen = [proc for _, proc in KNOWN_PLAYERS if self.players[proc].get()] + self.extra_players
-        s.music_players = chosen or ["Spotify"]
-        s.setup_done = True
-        self.store.replace(s)
-        self.set_startup(bool(self.startup.get()))
-        try:
-            self.win.destroy()
-        except Exception:
-            pass
-        self.on_done()
+        _finish_setup(self, FADE if self.mode.get() == "Lower the music" else PAUSE)
+
+
+def _finish_setup(w, mode):
+    s = w.s
+    s.mode = mode
+    s.duck_level = int(w.level.get())
+    chosen = [proc for _, proc in KNOWN_PLAYERS if w.players[proc].get()] + w.extra_players
+    s.music_players = chosen or ["Spotify"]
+    s.setup_done = True
+    w.store.replace(s)
+    w.set_startup(bool(w.startup.get()))
+    try:
+        w.win.destroy()
+    except Exception:
+        pass
+    w.on_done()
+
+
+# ---------------------------------------------------------------- Classic look
+class ClassicQuickLevels(QuickLevels):
+    def __init__(self, root, store, get_snapshot, icon_image=None):
+        import tkinter as tk
+        from tkinter import ttk
+        from .classic_window import classic_style
+        self.store = store
+        self.win = tk.Toplevel(root)
+        self.win.title("Quick levels")
+        self.win.resizable(False, False)
+        self.win.attributes("-topmost", True)
+        self.win.configure(background="#dcdad5")
+        _place_near_tray(self.win, 340, 190)
+        if icon_image is not None:
+            self.win.iconphoto(False, icon_image)
+        self.win.bind("<Escape>", lambda e: self.close())
+        self._save_job = None
+        classic_style(self.win)
+        targets = quick_targets(store, get_snapshot)
+        f = ttk.Frame(self.win, padding=10)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="How low the music goes while this plays:").pack(anchor="w")
+        self.target = tk.StringVar(value=targets[0])
+        cb = ttk.Combobox(f, textvariable=self.target, values=targets, state="readonly", width=40)
+        cb.pack(fill="x", pady=6)
+        cb.bind("<<ComboboxSelected>>", lambda e: self._load())
+        row = ttk.Frame(f)
+        row.pack(fill="x")
+        self.slider = ttk.Scale(row, from_=0, to=100, command=self._changed)
+        self.slider.pack(side="left", fill="x", expand=True)
+        self.value_var = tk.StringVar()
+        ttk.Label(row, textvariable=self.value_var, width=5, anchor="e").pack(side="left")
+        self.note_var = tk.StringVar()
+        ttk.Label(f, textvariable=self.note_var, style="Hint.TLabel", wraplength=300).pack(anchor="w", pady=(6, 0))
+        ttk.Button(f, text="Done", command=self.close).pack(anchor="e", pady=(6, 0))
+        self._load()
+        self.win.after(150, self.win.focus_force)
+
+    def _set_value(self, text):
+        self.value_var.set(text)
+
+    def _set_note(self, text):
+        self.note_var.set(text)
+
+    def _changed(self, v):
+        if getattr(self, "_loading", False):
+            return
+        snapped = int(round(float(v) / 5) * 5)
+        super()._changed(snapped)
+
+
+class ClassicFirstRunSetup:
+    """Same three questions as the modern setup, in the classic grey style."""
+
+    def __init__(self, root, store, set_startup, on_done, icon_image=None):
+        import tkinter as tk
+        from tkinter import ttk
+        from .classic_window import classic_style
+        self.store, self.set_startup, self.on_done = store, set_startup, on_done
+        self.s = store.copy()
+        self.win = tk.Toplevel(root)
+        self.win.title("Welcome to Spotify Ducker")
+        self.win.geometry("480x380")
+        self.win.resizable(False, False)
+        self.win.configure(background="#dcdad5")
+        if icon_image is not None:
+            self.win.iconphoto(False, icon_image)
+        self.win.protocol("WM_DELETE_WINDOW", self.finish)
+        classic_style(self.win)
+        self.tk, self.ttk = tk, ttk
+
+        self.mode = tk.StringVar(value=self.s.mode)
+        self.level = tk.IntVar(value=self.s.duck_level)
+        self.players = {proc: tk.BooleanVar(value=self.s.is_music_player(proc)) for _, proc in KNOWN_PLAYERS}
+        self.extra_players = [p for p in self.s.music_players
+                              if p.lower() not in [k.lower() for _, k in KNOWN_PLAYERS]]
+        self.startup = tk.BooleanVar(value=True)
+
+        self.head = tk.StringVar()
+        ttk.Label(self.win, textvariable=self.head, style="Title.TLabel").pack(anchor="w", padx=14, pady=(12, 0))
+        self.body = ttk.Frame(self.win, padding=14)
+        self.body.pack(fill="both", expand=True)
+        nav = ttk.Frame(self.win, padding=(14, 0, 14, 12))
+        nav.pack(fill="x")
+        self.back_btn = ttk.Button(nav, text="< Back", command=lambda: self.go(self.step - 1))
+        self.back_btn.pack(side="left")
+        self.next_btn = ttk.Button(nav, text="Next >", command=lambda: self.go(self.step + 1))
+        self.next_btn.pack(side="right")
+        self.step = 0
+        self.go(0)
+
+    def go(self, step):
+        ttk = self.ttk
+        if step > 2:
+            self.finish()
+            return
+        self.step = max(0, step)
+        for w in self.body.winfo_children():
+            w.destroy()
+        self.back_btn.configure(state="normal" if self.step else "disabled")
+        self.next_btn.configure(text="Finish" if self.step == 2 else "Next >")
+        b = self.body
+        if self.step == 0:
+            self.head.set("Step 1 of 3: When another app plays sound...")
+            ttk.Radiobutton(b, text="Lower the music", value=FADE, variable=self.mode).pack(anchor="w", pady=2)
+            ttk.Radiobutton(b, text="Pause the music", value=PAUSE, variable=self.mode).pack(anchor="w", pady=2)
+            row = ttk.Frame(b)
+            row.pack(anchor="w", pady=(14, 0))
+            ttk.Label(row, text="Lower it to").pack(side="left")
+            ttk.Spinbox(row, from_=0, to=100, increment=5, textvariable=self.level, width=6).pack(side="left", padx=6)
+            ttk.Label(row, text="% of its normal volume").pack(side="left")
+        elif self.step == 1:
+            self.head.set("Step 2 of 3: Which music app do you use?")
+            for label, proc in KNOWN_PLAYERS:
+                ttk.Checkbutton(b, text=label, variable=self.players[proc]).pack(anchor="w", pady=2)
+            for extra in self.extra_players:
+                ttk.Label(b, text=f"+ {extra}").pack(anchor="w", padx=4)
+            ttk.Button(b, text="Another app... (browse for .exe)", command=self._browse).pack(anchor="w", pady=(10, 0))
+        else:
+            self.head.set("Step 3 of 3: Almost done")
+            ttk.Label(b, text="Spotify Ducker lives by the clock. Right-click the icon for Quick levels, "
+                      f"Snooze and Settings. Press {self.s.hotkey} to turn it on or off.", wraplength=420).pack(anchor="w")
+            ttk.Checkbutton(b, text="Start with Windows (recommended)", variable=self.startup).pack(anchor="w", pady=(14, 0))
+
+    def _browse(self):
+        path = filedialog.askopenfilename(parent=self.win, title="Pick the music app's .exe",
+                                          filetypes=[("Programs", "*.exe")])
+        name = normalize_name(path) if path else ""
+        if name and name.lower() not in [p.lower() for p in self.extra_players]:
+            self.extra_players.append(name)
+            self.go(1)
+
+    def finish(self):
+        _finish_setup(self, self.mode.get())

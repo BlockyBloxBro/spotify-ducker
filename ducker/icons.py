@@ -2,7 +2,7 @@
 drop, when it's paused they turn into a pause sign, and when the app is off they go grey.
 
     watching  teal bars, full height
-    lowered   amber bars, ducked down, with a small down-arrow
+    lowered   amber bars, ducked down
     paused    blue pause sign
     off       grey low bars with a slash
 Drawn with Pillow at runtime, so there are no image files to ship.
@@ -65,10 +65,7 @@ def make_icon(state: str = WATCHING, size: int = 64) -> Image.Image:
     color = _vertical_gradient((S, S), top, bottom)
     img.paste(color, (0, 0), bars)
 
-    if state == LOWERED:  # small down-arrow above the ducked bars
-        d.polygon([(196, 190), (316, 190), (256, 252)], fill=top + (255,))
-        d.rounded_rectangle((236, 116, 276, 200), radius=12, fill=top + (255,))
-    elif state == OFF:
+    if state == OFF:
         d.line((130, 382, 382, 130), fill=NAVY_BOTTOM + (255,), width=46)
         d.line((130, 382, 382, 130), fill=(209, 213, 219, 255), width=24)
 

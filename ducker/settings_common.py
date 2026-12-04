@@ -1,0 +1,175 @@
+"""Behaviour shared by the Modern and Classic settings windows: undo, test sound,
+import/export, and the manual update check. Each window supplies a few small UI hooks."""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import threading
+from tkinter import filedialog, messagebox
+
+from .settings import Settings, normalize_name
+
+MODERN, CLASSIC = "modern", "classic"
+
+
+class SettingsActions:
+    # Each window sets: win, s, store, on_saved, request_quit, play_test
+    # and implements: _refill_lists(), _set_undo_enabled(bool), _set_test_status(str),
+    #                 _set_update_status(str), _set_update_busy(bool), close()
+
+    # ------------------------------------------------------------ undo
+    def _init_history(self):
+        self._history: list[tuple] = []
+
+    def _push(self):
+        """Remember the lists before a change, so Undo can put them back."""
+        self._history.append(copy.deepcopy((self.s.rules, self.s.games, self.s.music_players)))
+        del self._history[:-50]
+        self._set_undo_enabled(True)
+
+    def undo(self):
+        if not self._history:
+            return
+        rules, games, players = self._history.pop()
+        self.s.rules[:] = rules
+        self.s.games[:] = games
+        self.s.music_players[:] = players
+        self._refill_lists()
+        self._set_undo_enabled(bool(self._history))
+
+    def _add_unique(self, items, name):
+        name = normalize_name(name)
+        if name and name.lower() not in [x.lower() for x in items]:
+            self._push()
+            items.append(name)
+            return True
+        return False
+
+    # ------------------------------------------------------------ files
+    def _ask_exe(self, title):
+        start = os.environ.get("ProgramFiles", os.path.expanduser("~"))
+        return filedialog.askopenfilename(parent=self.win, title=title, initialdir=start,
+                                          filetypes=[("Programs", "*.exe"), ("All files", "*.*")])
+
+    def _export(self):
+        path = filedialog.asksaveasfilename(parent=self.win, title="Export settings", defaultextension=".json",
+                                            initialfile="SpotifyDucker-settings.json",
+                                            filetypes=[("Settings file", "*.json")])
+        if not path:
+            return
+        data = json.loads(self.store.copy().to_json())
+        data.pop("pending_restore", None)
+        data.pop("snooze_until", None)
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            messagebox.showinfo("Export", "Saved. (This exports your last saved settings.)", parent=self.win)
+        except OSError as exc:
+            messagebox.showerror("Export", f"Couldn't save the file: {exc}", parent=self.win)
+
+    def _import(self):
+        path = filedialog.askopenfilename(parent=self.win, title="Import settings",
+                                          filetypes=[("Settings file", "*.json")])
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError("not a settings file")
+            new = Settings.from_dict(data)
+        except Exception as exc:
+            messagebox.showerror("Import", f"That file couldn't be read as settings: {exc}", parent=self.win)
+            return
+        if not messagebox.askyesno("Import", "Replace your current settings with the ones in this file?",
+                                   parent=self.win):
+            return
+        new.setup_done = True
+        self.store.replace(new)
+        self.on_saved()
+        messagebox.showinfo("Import", "Imported. Open Settings again to see them.", parent=self.win)
+        self.close()
+
+    def _open_folder(self):
+        from .settings import app_folder
+        try:
+            os.makedirs(app_folder(), exist_ok=True)
+            os.startfile(app_folder())  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------- test
+    def _test(self):
+        if self.play_test is None:
+            return
+        ok = self.play_test()
+        self._set_test_status("Playing... watch the tray icon." if ok else "A test is already playing.")
+        self.win.after(9000, lambda: self._set_test_status(""))
+
+    # ---------------------------------------------------------- updates
+    def _background(self, work, done):
+        """Run network work off the UI thread, then call done(result, error) on the UI thread."""
+        box = {}
+
+        def run():
+            try:
+                box["result"] = work()
+            except Exception as exc:
+                box["error"] = exc
+            box["finished"] = True
+
+        def poll():
+            if box.get("finished"):
+                done(box.get("result"), box.get("error"))
+            else:
+                self.win.after(200, poll)
+
+        threading.Thread(target=run, daemon=True).start()
+        poll()
+
+    def _check_updates(self):
+        from . import updater
+        self._set_update_busy(True)
+        self._set_update_status("Asking GitHub...")
+
+        def done(info, err):
+            self._set_update_busy(False)
+            if err is not None:
+                self._set_update_status(f"Couldn't check: {err}")
+                return
+            if not info["available"]:
+                self._set_update_status("You have the latest version.")
+                return
+            self._set_update_status(f"Version {info['version']} is available.")
+            notes = f"\n\nWhat's new:\n{info['notes']}" if info["notes"] else ""
+            if messagebox.askyesno("Update available", f"Version {info['version']} is available.{notes}"
+                                   "\n\nDownload it now?", parent=self.win):
+                self._download_update(info)
+
+        self._background(updater.check, done)
+
+    def _download_update(self, info):
+        from . import updater
+        self._set_update_busy(True)
+        self._set_update_status("Downloading and checking the fingerprint...")
+
+        def done(path, err):
+            self._set_update_busy(False)
+            if err is not None:
+                self._set_update_status(f"Update stopped: {err}")
+                return
+            if updater.can_self_install(path) and self.request_quit and messagebox.askyesno(
+                    "Ready to install", "Downloaded and verified. Restart Spotify Ducker now to finish?",
+                    parent=self.win):
+                try:
+                    updater.install_and_restart(path)
+                    self.request_quit()
+                    self.close()
+                    return
+                except OSError as exc:
+                    self._set_update_status(f"Couldn't swap in the new version: {exc}")
+                    return
+            self._set_update_status(f"Downloaded and verified: {path}. Quit the app and run that file.")
+
+        self._background(lambda: updater.download(info), done)
