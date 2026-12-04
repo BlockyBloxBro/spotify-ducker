@@ -137,10 +137,10 @@ class AudioBackend:
         self._names: dict[int, tuple[str, str]] = {}
         self._out_meter = None
 
-    def debug_output_level(self):
-        """Debug info only: the default speakers' overall level meter (all apps mixed, the same
-        meter the Windows volume flyout shows). Lets us see whether Spotify's own slider changes
-        what actually reaches the speakers."""
+    def output_level(self):
+        """The default speakers' overall level meter (all apps mixed; the same meter the Windows
+        volume flyout shows). Unlike the per-app meters, this one includes a player's own in-app
+        volume slider. Returns a float, or an "error ..." string."""
         try:
             if self._out_meter is None:
                 dev = self._enum.GetDefaultAudioEndpoint(E_RENDER, 1)  # eMultimedia
@@ -150,6 +150,8 @@ class AudioBackend:
         except Exception as exc:
             self._out_meter = None
             return f"error {exc!r}"
+
+    debug_output_level = output_level
 
     def _refresh_devices(self):
         managers = []

@@ -4,6 +4,11 @@ Each download has a `.sha256` fingerprint next to it.
 
 Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
 
+What's new in 0.4.3:
+- Really checks 30 times a second on Windows (it was about 21, because Windows rounded each short wait up to its 15.6 ms timer).
+- Playing now: when your music player is the only thing making sound, its meter uses your speakers' overall level, so in-app volume sliders (like Spotify's) now show. Ducking itself is unchanged.
+- Copy debug info adds your speakers' level and a quarter-second timeline of your music player, and its text now covers any music player.
+
 What's new in 0.4.2:
 - New **Copy debug info** button on the Playing now page. It records 4 seconds of raw meter readings for each app (meter, the app's volume, mute, checks per second), shows them and copies them so you can paste them into a bug report. Nothing is sent anywhere.
 

@@ -128,6 +128,21 @@ class Engine:
             self._debug_sample(now)
         self._apply_fade(now)
 
+    def _estimate_alone(self, rows: list, thr: float) -> None:
+        """Display only. Some players (Spotify) apply their in-app volume slider where the per-app
+        meter can't see it. When a music player is the only thing making sound, the speakers'
+        overall meter IS that player, so show that instead. Ducking never uses this."""
+        out_fn = getattr(self.backend, "output_level", None)
+        if out_fn is None:
+            return
+        loud = [i for i, r in enumerate(rows) if r.peak > thr]
+        if len(loud) != 1 or rows[loud[0]].role != "Music player":
+            return
+        out = out_fn()
+        if isinstance(out, float):
+            r = rows[loud[0]]
+            rows[loud[0]] = SnapshotRow(r.name, min(r.peak, out), r.role, r.exe_path)
+
     # ------------------------------------------------------------ debug info
     def request_debug(self, seconds: float = 4.0) -> None:
         """Called from the UI thread. The engine thread records raw readings for a few seconds;
@@ -160,7 +175,8 @@ class Engine:
                     raw = getattr(top, "raw_peak", top.peak)()
                     outs = d.get("out", [])
                     d.setdefault("timeline", []).append(
-                        f"{now - d['t0']:4.1f}s {top.name} raw={raw:.2f} shown={top.peak():.2f} vol={top.get_volume() or 0:.2f}"
+                        f"{now - d['t0']:4.1f}s {top.name} raw={raw:.2f} app={top.peak():.2f} vol={top.get_volume() or 0:.2f}"
+                        + "".join(f" shown={r.peak:.2f}" for r in self.snapshot if r.name == top.name)[:12]
                         + (f" speakers={max(outs[-8:]):.2f}" if outs else ""))
                 except Exception:
                     pass
@@ -266,6 +282,7 @@ class Engine:
             prev = sounding.get(sess.name)
             if prev is None or (action == PAUSE and prev[0] != PAUSE):
                 sounding[sess.name] = (action, level)
+        self._estimate_alone(rows, thr)
         self.snapshot = rows
 
         min_s = s.min_sound_ms / 1000.0

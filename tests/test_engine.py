@@ -283,3 +283,15 @@ def test_lowered_music_still_counts_as_playing_and_meter_follows_volume():
     row = [r for r in eng.snapshot if r.name == "Spotify"][0]
     assert row.peak < 0.02                      # the meter shows how quiet it now is
     assert "Spotify" in [n for n, t in eng._heard.items() if clock.t - t < 0.5]  # still "playing"
+
+
+def test_meter_uses_speaker_level_when_music_plays_alone():
+    eng, clock, spotify, chrome, _ = make(mode=FADE)
+    eng.backend.output_level = lambda: 0.05        # in-app slider turned down: speakers are quiet
+    run(eng, clock, 1)
+    row = [r for r in eng.snapshot if r.name == "Spotify"][0]
+    assert abs(row.peak - 0.05) < 1e-9
+    chrome.level = 0.5                             # something else plays: can't tell apart, use app meter
+    run(eng, clock, 0.2)
+    row = [r for r in eng.snapshot if r.name == "Spotify"][0]
+    assert abs(row.peak - 0.3) < 1e-9
