@@ -76,13 +76,9 @@ To remove the app, quit it, untick Start with Windows first if you turned it on,
 
 ## Publishing a new version (GitHub)
 
-The repository's workflow builds the .exe on every push. To publish a release that "Check for updates" can find:
+Releases publish themselves. Every push to `main` builds and tests the app. When `__version__` in `ducker/version.py` is a version that hasn't been released yet, the workflow also creates the `vX.Y.Z` tag and release, using `RELEASE_NOTES.md` as the description, and attaches `SpotifyDucker.exe` and `SpotifyDucker.exe.sha256`.
 
-1. Commit your changes and push them.
-2. Create a tag that starts with `v` and is higher than the last one, for example `v0.3.0`, and push it (on github.com: **Releases > Draft a new release > Choose a tag > type v0.3.0 > Publish**).
-3. The workflow builds `SpotifyDucker.exe` and `SpotifyDucker.exe.sha256` and attaches both to the release. The version number comes from the tag.
-
-The repository must stay **public** so the update button can read releases without signing in.
+To release: update `RELEASE_NOTES.md`, raise the version number, and push. Pushes that don't change the version only build; they never publish. The repository must stay **public** so the update button can read releases without signing in.
 
 ## For tinkerers
 

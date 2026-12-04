@@ -1,13 +1,21 @@
-name: Build Windows app
+name: Build and publish Windows app
+
+# Every push to main builds and tests the app.
+# If ducker/version.py has a version that hasn't been released yet, this also creates the
+# vX.Y.Z tag and GitHub release and attaches SpotifyDucker.exe plus its SHA-256 file.
+# So a release happens only when someone raises the version number (AJ approves each bump).
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write   # only used to attach the .exe to a release when you push a v* tag
+  contents: write   # needed only to create the tag and release
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -27,16 +35,26 @@ jobs:
       - name: Test the logic
         run: python -m pytest -q tests
 
-      - name: Point "Check for updates" at this repository (and set the version from the tag)
+      - name: Read version and point "Check for updates" at this repository
+        id: ver
         shell: pwsh
         run: |
           $f = "ducker/version.py"
           (Get-Content $f) -replace '^UPDATE_REPO = .*', "UPDATE_REPO = `"${{ github.repository }}`"" | Set-Content $f
-          if ("${{ github.ref }}" -like "refs/tags/v*") {
-            $v = "${{ github.ref_name }}".TrimStart("v")
-            (Get-Content $f) -replace '^__version__ = .*', "__version__ = `"$v`"" | Set-Content $f
-          }
-          Get-Content $f
+          $v = (Select-String -Path $f -Pattern '^__version__ = "(.+)"').Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $v"
+
+      - name: Is this version already released?
+        id: rel
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "v${{ steps.ver.outputs.version }}" --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) { "new=false" >> $env:GITHUB_OUTPUT; Write-Host "Already released." }
+          else { "new=true" >> $env:GITHUB_OUTPUT; Write-Host "New version: will publish." }
+          exit 0
 
       - name: Build SpotifyDucker.exe
         run: >
@@ -59,10 +77,14 @@ jobs:
             dist/SpotifyDucker.exe
             dist/SpotifyDucker.exe.sha256
 
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish release v${{ steps.ver.outputs.version }}
+        if: steps.rel.outputs.new == 'true' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Spotify Ducker ${{ steps.ver.outputs.version }}
+          body_path: RELEASE_NOTES.md
           files: |
             dist/SpotifyDucker.exe
             dist/SpotifyDucker.exe.sha256
