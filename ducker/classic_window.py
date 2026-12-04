@@ -335,20 +335,26 @@ class ClassicSettingsWindow(SettingsActions):
         except tk.TclError:
             return
         try:
-            sel = self._live_selected()
-            self.live_tv.delete(*self.live_tv.get_children())
-            seen = set()
-            for r in sorted(self.get_snapshot(), key=lambda r: -r.peak):
-                if r.name.lower() in seen:
-                    continue
-                seen.add(r.name.lower())
+            rows = {}
+            for r in self.get_snapshot():
+                k = r.name.lower()
+                if k not in rows or r.peak > rows[k].peak:
+                    rows[k] = r
+            existing = set(self.live_tv.get_children())
+            for iid in existing - set(rows):
+                self.live_tv.delete(iid)
+            for k in sorted(rows):
+                r = rows[k]
                 bars = int(round(min(1.0, r.peak * 2) * 12))
-                iid = self.live_tv.insert("", "end", values=(r.name, "█" * bars + "·" * (12 - bars), r.role))
-                if r.name == sel:
-                    self.live_tv.selection_set(iid)
+                values = (r.name, "█" * bars + "·" * (12 - bars), r.role)
+                if k in existing:
+                    self.live_tv.item(k, values=values)   # update in place: no flicker
+                else:
+                    self.live_tv.insert("", "end", iid=k, values=values)
         except Exception:
             pass
-        self.win.after(500, self._refresh_live)
+        showing = self.nb.index("current") == 1 and self.sub_nb.index("current") == 2
+        self.win.after(33 if showing else 500, self._refresh_live)  # 30 times a second while visible
 
     # ----------------------------------------------------------- Schedule
     def _schedule_tab(self):

@@ -151,6 +151,14 @@ def download(info: dict) -> str:
     return exe
 
 
+def _clean_env() -> dict:
+    """Environment for starting another copy of the app. Without this, a new copy started by a
+    packaged (PyInstaller) app can reuse the OLD copy's unpacked files and run the old code."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEIPASS"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
 def can_self_install(path: str) -> bool:
     return path.lower().endswith(".exe") and install_dir() is not None
 
@@ -158,7 +166,7 @@ def can_self_install(path: str) -> bool:
 def install_and_restart(staged_exe: str) -> None:
     """Start the staged copy; it finishes the install after this copy quits."""
     subprocess.Popen([staged_exe, "--apply-update", install_dir(), "--wait-for-pid", str(os.getpid())],
-                     close_fds=True)
+                     close_fds=True, env=_clean_env())
 
 
 # ---------------------------------------------------------------- run by the new copy
@@ -184,7 +192,7 @@ def apply_update(target_dir: str) -> None:
     _retry(shutil.copy2, sys.executable, os.path.join(target_dir, "SpotifyDucker.exe"))
     stage = os.path.dirname(src_dir)
     subprocess.Popen([os.path.join(target_dir, "SpotifyDucker.exe"), "--cleanup-staging", stage],
-                     close_fds=True)
+                     close_fds=True, env=_clean_env())
     log.write("Update installed; starting the new version.")
 
 

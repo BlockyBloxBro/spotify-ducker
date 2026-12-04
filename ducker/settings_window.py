@@ -411,13 +411,20 @@ class SettingsWindow(SettingsActions):
             for key in list(self._live_rows):
                 if key not in rows:
                     self._live_rows.pop(key)["frame"].destroy()
-            for i, key in enumerate(sorted(rows)):
+            order = sorted(rows)
+            for i, key in enumerate(order):
                 info = rows[key]
-                w = self._live_rows.get(key) or self._make_live_row(info.name)
-                self._live_rows[key] = w
-                w["frame"].grid(row=self._live_first + i, column=0, columnspan=3, sticky="ew", padx=12, pady=3)
+                w = self._live_rows.get(key)
+                if w is None:
+                    w = self._make_live_row(info.name)
+                    self._live_rows[key] = w
+                if w.get("row") != i:  # only re-place a row when the list changes
+                    w["frame"].grid(row=self._live_first + i, column=0, columnspan=3, sticky="ew", padx=12, pady=3)
+                    w["row"] = i
                 w["bar"].set(min(1.0, info.peak * 2))
-                w["role"].configure(text=info.role)
+                if w.get("role_text") != info.role:
+                    w["role"].configure(text=info.role)
+                    w["role_text"] = info.role
             if not rows and self._live_empty is None:
                 self._live_empty = ctk.CTkLabel(self.live_card, text="Nothing has sound open right now.",
                                                 text_color=T.MUTED)
@@ -427,7 +434,8 @@ class SettingsWindow(SettingsActions):
                 self._live_empty = None
         except Exception:
             pass
-        self.win.after(500, self._refresh_live)
+        # Same rate as the app's own checks (30 times a second) while this page is showing.
+        self.win.after(33 if getattr(self, "current", "") == "Playing now" else 500, self._refresh_live)
 
     def _make_live_row(self, name):
         f = ctk.CTkFrame(self.live_card, fg_color=ROW_BG, corner_radius=10)

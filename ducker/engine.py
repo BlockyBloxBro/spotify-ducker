@@ -103,6 +103,9 @@ class Engine:
 
     def tick(self) -> None:
         now = self.clock()
+        pump = getattr(self.backend, "pump", None)
+        if pump is not None:
+            pump()
         if now - self._last_refresh >= self.REFRESH_S:
             self._sessions = self.backend.list_sessions()
             self._last_refresh = now
