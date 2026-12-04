@@ -62,9 +62,18 @@ class Session:
         try:
             if self._meter is None:
                 self._meter = self._ctl.QueryInterface(IAudioMeterInformation)
-            return float(self._meter.GetPeakValue())
+            value = float(self._meter.GetPeakValue())
         except Exception:
             return 0.0
+        # An app muted (or set to 0) in the volume mixer can't be heard, so it counts as silent.
+        if value > 0.0:
+            try:
+                vol = self._volume_iface()
+                if vol.GetMute() or vol.GetMasterVolume() <= 0.001:
+                    return 0.0
+            except Exception:
+                pass
+        return value
 
     def _volume_iface(self):
         if self._vol is None:

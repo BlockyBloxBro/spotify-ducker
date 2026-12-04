@@ -7,6 +7,7 @@ from tkinter import filedialog
 import customtkinter as ctk
 
 from . import ui_theme as T
+from .osal import STARTUP_LABEL
 from .settings import FADE, IGNORE, PAUSE, AppRule, normalize_name
 
 MAIN = "All other apps (main level)"
@@ -253,7 +254,7 @@ class FirstRunSetup:
         self._title("Almost done",
                     "Spotify Ducker lives by the clock. Right-click the icon for Quick levels, Snooze and "
                     f"Settings. Press {self.s.hotkey} any time to turn it on or off.")
-        ctk.CTkSwitch(self.body, text="Start with Windows (recommended)", variable=self.startup).pack(
+        ctk.CTkSwitch(self.body, text=f"{STARTUP_LABEL} (recommended)", variable=self.startup).pack(
             anchor="w", padx=20, pady=6)
         ctk.CTkLabel(self.body, text="Tip: open Settings and press 'Play test sound' to see it work.",
                      text_color=T.MUTED).pack(anchor="w", padx=20, pady=(16, 0))
@@ -400,7 +401,7 @@ class ClassicFirstRunSetup:
             self.head.set("Step 3 of 3: Almost done")
             ttk.Label(b, text="Spotify Ducker lives by the clock. Right-click the icon for Quick levels, "
                       f"Snooze and Settings. Press {self.s.hotkey} to turn it on or off.", wraplength=420).pack(anchor="w")
-            ttk.Checkbutton(b, text="Start with Windows (recommended)", variable=self.startup).pack(anchor="w", pady=(14, 0))
+            ttk.Checkbutton(b, text=f"{STARTUP_LABEL} (recommended)", variable=self.startup).pack(anchor="w", pady=(14, 0))
 
     def _browse(self):
         path = filedialog.askopenfilename(parent=self.win, title="Pick the music app's .exe",

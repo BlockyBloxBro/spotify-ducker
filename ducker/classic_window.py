@@ -4,13 +4,13 @@ Same settings and features as the Modern window; pick between them under Options
 """
 from __future__ import annotations
 
-import os
 import tkinter as tk
 from datetime import datetime, timedelta
 from tkinter import messagebox, simpledialog, ttk
 
 from .settings import (ACTION_LABELS, ACTIONS, DEFAULT, FADE, IGNORE, PAUSE, AppRule, Settings,
                        normalize_name, parse_hhmm)
+from .osal import HOTKEY_SUPPORTED, IS_WINDOWS, STARTUP_LABEL
 from .settings_common import ABOUT_ACCESS, ABOUT_USAGE, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
 
 LABEL_TO_ACTION = {v: k for k, v in ACTION_LABELS.items()}
@@ -345,8 +345,9 @@ class ClassicSettingsWindow(SettingsActions):
                 self.live_tv.delete(iid)
             for k in sorted(rows):
                 r = rows[k]
-                bars = int(round(min(1.0, r.peak * 2) * 12))
-                values = (r.name, "█" * bars + "·" * (12 - bars), r.role)
+                level = max(0.0, min(1.0, r.peak))
+                bars = int(round(level * 12))
+                values = (r.name, "█" * bars + "·" * (12 - bars) + f" {round(level * 100)}%", r.role)
                 if k in existing:
                     self.live_tv.item(k, values=values)   # update in place: no flicker
                 else:
@@ -401,9 +402,16 @@ class ClassicSettingsWindow(SettingsActions):
         ttk.Checkbutton(f, text="Turn on and off with", variable=self.hotkey_on).grid(row=1, column=0, sticky="w", **PAD)
         self.hotkey = tk.StringVar(value=s.hotkey)
         ttk.Entry(f, textvariable=self.hotkey, width=18).grid(row=1, column=1, sticky="w")
+        if not HOTKEY_SUPPORTED:
+            ttk.Label(f, text="(Windows only; use the tray menu on Linux)", style="Hint.TLabel").grid(row=1, column=2, sticky="w")
         self.startup = tk.BooleanVar(value=startup_on)
-        ttk.Checkbutton(f, text="Start with Windows (runs quietly in the tray)", variable=self.startup).grid(
+        ttk.Checkbutton(f, text=f"{STARTUP_LABEL} (runs quietly in the tray)", variable=self.startup).grid(
             row=2, column=0, columnspan=3, sticky="w", **PAD)
+        self.strict = None
+        if not IS_WINDOWS:
+            self.strict = tk.BooleanVar(value=s.linux_strict_meter)
+            ttk.Checkbutton(f, text="Strict mode: never read loudness, only whether each app's stream is running",
+                            variable=self.strict).grid(row=12, column=0, columnspan=3, sticky="w", **PAD)
         self.ui_style = tk.StringVar(value=s.ui_style)
         st = ttk.Frame(f)
         st.grid(row=3, column=0, columnspan=3, sticky="w", **PAD)
@@ -496,7 +504,8 @@ class ClassicSettingsWindow(SettingsActions):
 
     def _open_log(self):
         try:
-            os.startfile(self._log.path())  # type: ignore[attr-defined]
+            from .osal import open_path
+            open_path(self._log.path())
         except Exception:
             pass
 
@@ -520,7 +529,7 @@ class ClassicSettingsWindow(SettingsActions):
                 messagebox.showerror("Quiet hours", f"'{t}' isn't a time like 22:00.", parent=self.win)
                 return
         from .winextras import parse_hotkey
-        if self.hotkey_on.get() and parse_hotkey(self.hotkey.get()) is None:
+        if HOTKEY_SUPPORTED and self.hotkey_on.get() and parse_hotkey(self.hotkey.get()) is None:
             messagebox.showerror("Hotkey", "Use a hotkey like ctrl+alt+m: at least one of ctrl, alt, shift "
                                  "or win, plus a letter, number or F1 to F24.", parent=self.win)
             return
@@ -544,6 +553,8 @@ class ClassicSettingsWindow(SettingsActions):
         s.hotkey_enabled = self.hotkey_on.get()
         s.hotkey = self.hotkey.get().strip().lower()
         s.ui_style = self.ui_style.get()
+        if self.strict is not None:
+            s.linux_strict_meter = self.strict.get()
         self.store.replace(s)
         self.set_startup(self.startup.get())
         self.on_saved()

@@ -3,6 +3,7 @@ import/export, and the manual update check. Each window supplies a few small UI 
 from __future__ import annotations
 
 import copy
+import sys
 import json
 import os
 import threading
@@ -13,20 +14,33 @@ from .settings import Settings, normalize_name
 MODERN, CLASSIC = "modern", "classic"
 
 ABOUT_WHAT = (
-    "Spotify Ducker sits in your system tray and listens to the Windows volume mixer's level meters. "
+    "Spotify Ducker sits in your system tray and listens to each app's level meter "
+    "in the volume mixer. "
     "When another app starts making sound, such as a video, a call or a game, it lowers or pauses your "
     "music, then brings it back a few seconds after that sound stops. Your rules decide what each app does."
 )
 
-ABOUT_ACCESS = (
-    "What it can access: the volume mixer's loudness readings for each app, and the volume of your music "
-    "players only. It never records or hears any audio, and never touches your microphone. It pauses and "
-    "resumes music through Windows' own media controls. It listens for one hotkey that you choose, and no "
-    "other keys. It keeps its settings and a small activity log in your AppData folder. It adds itself to "
-    "your sign-in startup only if you turn on Start with Windows. It opens only the files you pick, for "
-    "Browse, Import and Export. It runs without admin rights, and it uses the internet only when you press "
-    "Check for updates, which asks GitHub for a newer version and downloads one only if you say yes."
-)
+if sys.platform == "win32":
+    ABOUT_ACCESS = (
+        "What it can access: the volume mixer's loudness readings for each app, and the volume of your music "
+        "players only. It never records or hears any audio, and never touches your microphone. It pauses and "
+        "resumes music through Windows' own media controls. It listens for one hotkey that you choose, and no "
+        "other keys. It keeps its settings and a small activity log in your AppData folder. It adds itself to "
+        "your sign-in startup only if you turn on Start with Windows. It opens only the files you pick, for "
+        "Browse, Import and Export. It runs without admin rights, and it uses the internet only when you press "
+        "Check for updates, which asks GitHub for a newer version and downloads one only if you say yes."
+    )
+else:
+    ABOUT_ACCESS = (
+        "What it can access: the list of apps playing sound in PulseAudio or PipeWire, a peak loudness number "
+        "for each (the same meter your volume control panel shows, about 25 numbers a second; no audio is "
+        "received or saved, and Strict mode turns even this off), and the volume of your music players only. "
+        "It never touches your microphone. It pauses and resumes music through the standard MPRIS media "
+        "controls. It keeps its settings and a small activity log in ~/.config/SpotifyDucker, and adds a "
+        "login entry only if you turn on Start at login. It opens only the files you pick. It runs as your "
+        "normal user, and it uses the internet only when you press Check for updates. The on/off hotkey is "
+        "Windows-only; use the tray menu instead."
+    )
 
 ABOUT_USAGE = (
     "Computer use: very light. It checks each app's loudness 30 times a second, typically using "
@@ -69,9 +83,13 @@ class SettingsActions:
 
     # ------------------------------------------------------------ files
     def _ask_exe(self, title):
-        start = os.environ.get("ProgramFiles", os.path.expanduser("~"))
-        return filedialog.askopenfilename(parent=self.win, title=title, initialdir=start,
-                                          filetypes=[("Programs", "*.exe"), ("All files", "*.*")])
+        if sys.platform == "win32":
+            start = os.environ.get("ProgramFiles", os.path.expanduser("~"))
+            types = [("Programs", "*.exe"), ("All files", "*.*")]
+        else:
+            start = "/usr/bin" if os.path.isdir("/usr/bin") else os.path.expanduser("~")
+            types = [("All files", "*")]
+        return filedialog.askopenfilename(parent=self.win, title=title, initialdir=start, filetypes=types)
 
     def _export(self):
         path = filedialog.asksaveasfilename(parent=self.win, title="Export settings", defaultextension=".json",
@@ -116,7 +134,8 @@ class SettingsActions:
         from .settings import app_folder
         try:
             os.makedirs(app_folder(), exist_ok=True)
-            os.startfile(app_folder())  # type: ignore[attr-defined]
+            from .osal import open_path
+            open_path(app_folder())
         except Exception:
             pass
 
@@ -192,6 +211,6 @@ class SettingsActions:
                     self._set_update_status(f"Couldn't swap in the new version: {exc}")
                     return
             self._set_update_status(f"Downloaded and verified: {path}. This folder can't be updated in place, "
-                                    "so quit the app and unzip that file over it.")
+                                    "so quit the app and unpack that file over it.")
 
         self._background(lambda: updater.download(info), done)

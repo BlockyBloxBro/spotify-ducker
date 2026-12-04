@@ -1,0 +1,160 @@
+"""Linux mixer access through PulseAudio (also works on PipeWire via pipewire-pulse).
+
+What this touches, and nothing more:
+  * the list of app playback streams ("sink inputs"), the same list pavucontrol shows
+  * each stream's loudness, through PulseAudio's built-in PEAK meter: the server sends only one
+    peak number per stream, 25 times a second (the same meter pavucontrol draws). Audio itself is
+    never received, stored or saved, and microphones are never opened.
+    In Strict mode (Settings) even the meter is skipped: an app counts as "playing" whenever its
+    stream is running, which is less precise but reads no levels at all.
+  * the volume of music players' streams, to lower and restore it.
+"""
+from __future__ import annotations
+
+import os
+import time
+
+import pulsectl
+from pulsectl import _pulsectl as c
+
+from .. import log
+
+PEAK_RATE = 25
+
+
+class Session:
+    def __init__(self, backend, index, key, name, exe_path, corked):
+        self._b, self.index, self.key = backend, index, key
+        self.name, self.exe_path, self.is_system = name, exe_path, False
+        self.corked = corked
+
+    def peak(self) -> float:
+        if self._b.strict:
+            return 0.0 if self.corked else 1.0
+        return self._b.read_peak(self.index)
+
+    def get_volume(self):
+        try:
+            si = self._b.pulse.sink_input_info(self.index)
+            return float(si.volume.value_flat)
+        except Exception:
+            return None
+
+    def set_volume(self, v: float) -> bool:
+        try:
+            si = self._b.pulse.sink_input_info(self.index)
+            self._b.pulse.volume_set_all_chans(si, max(0.0, min(1.0, float(v))))
+            return True
+        except Exception:
+            return False
+
+
+class AudioBackend:
+    """Use on one thread only (the engine thread)."""
+
+    def __init__(self, strict_getter=lambda: False):
+        self._strict_getter = strict_getter
+        self.pulse = pulsectl.Pulse("spotify-ducker")
+        self._streams: dict[int, object] = {}   # sink input index -> pa_stream (peak meter)
+        self._peaks: dict[int, float] = {}
+        self._callbacks = {}                     # keep ctypes callbacks alive
+
+    @property
+    def strict(self) -> bool:
+        return bool(self._strict_getter())
+
+    # ---------------------------------------------------------- meters
+    def _open_meter(self, si) -> None:
+        try:
+            monitor = self.pulse.sink_info(si.sink).monitor_source
+        except Exception:
+            return
+        idx = si.index
+        ss = c.PA_SAMPLE_SPEC(format=c.PA_SAMPLE_FLOAT32NE, rate=PEAK_RATE, channels=1)
+        props = c.pa.proplist_from_string("application.id=org.PulseAudio.pavucontrol")
+        s = c.pa.stream_new_with_proplist(self.pulse._ctx, "peak meter", c.byref(ss), None, props)
+        c.pa.proplist_free(props)
+
+        @c.PA_STREAM_REQUEST_CB_T
+        def read_cb(stream, nbytes, userdata):
+            buff, bs = c.c_void_p(), c.c_int(nbytes)
+            c.pa.stream_peek(stream, buff, c.byref(bs))
+            try:
+                if buff and bs.value >= 4:
+                    n = bs.value // 4
+                    vals = c.cast(buff, c.POINTER(c.c_float))
+                    self._peaks[idx] = (max(vals[i] for i in range(n)), time.monotonic())
+            finally:
+                if bs.value:
+                    c.pa.stream_drop(stream)
+
+        c.pa.stream_set_monitor_stream(s, idx)
+        c.pa.stream_set_read_callback(s, read_cb, None)
+        try:
+            c.pa.stream_connect_record(
+                s, str(monitor).encode("utf-8"), c.PA_BUFFER_ATTR(fragsize=4, maxlength=2 ** 32 - 1),
+                c.PA_STREAM_DONT_MOVE | c.PA_STREAM_PEAK_DETECT | c.PA_STREAM_ADJUST_LATENCY
+                | c.PA_STREAM_DONT_INHIBIT_AUTO_SUSPEND)
+        except c.pa.CallError:
+            c.pa.stream_unref(s)
+            return
+        self._streams[idx] = s
+        self._callbacks[idx] = read_cb
+
+    def _close_meter(self, idx) -> None:
+        s = self._streams.pop(idx, None)
+        self._callbacks.pop(idx, None)
+        self._peaks.pop(idx, None)
+        if s is not None:
+            try:
+                c.pa.stream_disconnect(s)
+            except Exception:
+                pass
+            c.pa.stream_unref(s)
+
+    def pump(self) -> None:
+        """Let PulseAudio deliver queued meter readings (called every engine tick)."""
+        if self._streams:
+            try:
+                self.pulse._pulse_poll(0.005)
+            except Exception:
+                pass
+
+    def read_peak(self, idx) -> float:
+        # Readings arrive 25 times a second; hold each one briefly so 30 checks a second never see gaps.
+        value, at = self._peaks.get(idx, (0.0, 0.0))
+        return min(1.0, value) if time.monotonic() - at < 0.12 else 0.0
+
+    # -------------------------------------------------------- sessions
+    def list_sessions(self) -> list:
+        out = []
+        try:
+            inputs = self.pulse.sink_input_list()
+        except Exception as exc:
+            log.write(f"Couldn't read PulseAudio streams: {exc!r}")
+            return out
+        live = set()
+        for si in inputs:
+            p = si.proplist
+            if p.get("application.id") == "org.PulseAudio.pavucontrol":
+                continue
+            name = p.get("application.process.binary") or p.get("application.name") or f"stream {si.index}"
+            exe = ""
+            pid = p.get("application.process.id")
+            if pid and pid.isdigit():
+                try:
+                    exe = os.readlink(f"/proc/{pid}/exe")   # only for apps already playing; used for game detection
+                except OSError:
+                    exe = ""
+            live.add(si.index)
+            if not self.strict and si.index not in self._streams:
+                self._open_meter(si)
+            out.append(Session(self, si.index, f"pa|{si.index}", name, exe, bool(si.corked)))
+        for idx in [i for i in self._streams if i not in live or self.strict]:
+            self._close_meter(idx)
+        return out
+
+    def close(self) -> None:
+        for idx in list(self._streams):
+            self._close_meter(idx)
+        self.pulse.close()

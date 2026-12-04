@@ -48,8 +48,8 @@ def play(seconds: float = 4.0) -> bool:
 
     def run():
         try:
-            import winsound
-            winsound.PlaySound(make_wav(seconds), winsound.SND_MEMORY)
+            from .osal import play_wav_bytes
+            play_wav_bytes(make_wav(seconds))
         except Exception as exc:
             log.write(f"Test sound failed: {exc!r}")
         finally:

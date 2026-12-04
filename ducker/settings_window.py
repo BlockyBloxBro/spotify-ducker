@@ -4,13 +4,13 @@ Pages (left sidebar): General, App rules, Games, Playing now, Schedule, Options,
 """
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta
 from tkinter import messagebox
 
 import customtkinter as ctk
 
 from . import ui_theme as T
+from .osal import HOTKEY_SUPPORTED, IS_WINDOWS, STARTUP_LABEL
 from .settings_common import ABOUT_ACCESS, ABOUT_USAGE, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
 from .settings import DEFAULT, FADE, IGNORE, PAUSE, AppRule, Settings, normalize_name, parse_hhmm
 
@@ -390,7 +390,7 @@ class SettingsWindow(SettingsActions):
     # -------------------------------------------------------- Playing now
     def _live(self, page):
         self.live_card = self._card(page, "Apps with sound open right now",
-                                    "The bar is each app's live loudness. Use the buttons to give an app a rule, "
+                                    "The bar and number are each app's live loudness (peak level, 0 to 100%). Use the buttons to give an app a rule, "
                                     "mark it as a game, or treat it as music.")
         self._live_rows = {}
         self._live_empty = None
@@ -421,7 +421,12 @@ class SettingsWindow(SettingsActions):
                 if w.get("row") != i:  # only re-place a row when the list changes
                     w["frame"].grid(row=self._live_first + i, column=0, columnspan=3, sticky="ew", padx=12, pady=3)
                     w["row"] = i
-                w["bar"].set(min(1.0, info.peak * 2))
+                level = max(0.0, min(1.0, info.peak))
+                w["bar"].set(level)
+                pct = f"{round(level * 100)}%"
+                if w.get("pct_text") != pct:
+                    w["pct"].configure(text=pct)
+                    w["pct_text"] = pct
                 if w.get("role_text") != info.role:
                     w["role"].configure(text=info.role)
                     w["role_text"] = info.role
@@ -444,6 +449,8 @@ class SettingsWindow(SettingsActions):
             row=0, column=0, padx=(14, 6), pady=(8, 0), sticky="w")
         bar = ctk.CTkProgressBar(f, width=140, height=8)
         bar.grid(row=0, column=1, padx=6, pady=(8, 0))
+        pct = ctk.CTkLabel(f, text="", font=T.font(12), text_color=T.MUTED, width=40, anchor="w")
+        pct.grid(row=0, column=2, padx=(0, 6), pady=(8, 0), sticky="w")
         role = ctk.CTkLabel(f, text="", font=T.font(12), text_color=T.MUTED, anchor="w")
         role.grid(row=1, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 8))
         btns = ctk.CTkFrame(f, fg_color="transparent")
@@ -464,7 +471,7 @@ class SettingsWindow(SettingsActions):
         T.ghost_button(btns, "Rule", as_rule, width=58, height=28).pack(side="left", padx=2)
         T.ghost_button(btns, "Game", as_game, width=58, height=28).pack(side="left", padx=2)
         T.ghost_button(btns, "Music", as_music, width=58, height=28).pack(side="left", padx=2)
-        return {"frame": f, "bar": bar, "role": role}
+        return {"frame": f, "bar": bar, "pct": pct, "role": role}
 
     # ----------------------------------------------------------- Schedule
     def _schedule(self, page):
@@ -508,7 +515,8 @@ class SettingsWindow(SettingsActions):
     def _options(self, page):
         s = self.s
         c = self._card(page, "On/off hotkey")
-        self.hotkey_on = self._switch(c, "Turn the app on and off with a key combo", s.hotkey_enabled)
+        self.hotkey_on = self._switch(c, "Turn the app on and off with a key combo", s.hotkey_enabled,
+                                      None if HOTKEY_SUPPORTED else "Windows only. On Linux, use the tray menu.")
         r = self._row(c)
         box = ctk.CTkFrame(c, fg_color="transparent")
         box.grid(row=r, column=0, columnspan=3, sticky="w", padx=18, pady=(0, 16))
@@ -519,8 +527,13 @@ class SettingsWindow(SettingsActions):
                      font=T.font(12)).pack(side="left", padx=10)
 
         c = self._card(page, "Startup")
-        self.startup = self._switch(c, "Start with Windows", self._startup_on,
+        self.startup = self._switch(c, STARTUP_LABEL, self._startup_on,
                                     "Runs quietly in the tray when you sign in.")
+        self.strict = None
+        if not IS_WINDOWS:
+            self.strict = self._switch(c, "Strict mode (Linux)", s.linux_strict_meter,
+                                       "Don't read loudness at all: an app counts as playing whenever its sound "
+                                       "stream is running. Less precise; a paused video may keep the music down.")
         self._space(c)
 
         self.players_card = self._card(page, "Music players", "These apps are the music that gets lowered or paused.")
@@ -645,7 +658,8 @@ class SettingsWindow(SettingsActions):
 
     def _open_log(self):
         try:
-            os.startfile(self._log.path())  # type: ignore[attr-defined]
+            from .osal import open_path
+            open_path(self._log.path())
         except Exception:
             pass
 
@@ -660,7 +674,7 @@ class SettingsWindow(SettingsActions):
                 return
         from .winextras import parse_hotkey
         hk = self.hotkey.get().strip().lower()
-        if self.hotkey_on.get() and parse_hotkey(hk) is None:
+        if HOTKEY_SUPPORTED and self.hotkey_on.get() and parse_hotkey(hk) is None:
             self.show("Options")
             messagebox.showerror("Hotkey", "Use a hotkey like ctrl+alt+m: at least one of ctrl, alt, shift "
                                  "or win, plus a letter, number or F1 to F24.", parent=self.win)
@@ -681,6 +695,8 @@ class SettingsWindow(SettingsActions):
         s.hotkey_enabled = self.hotkey_on.get()
         s.hotkey = hk
         s.ui_style = CLASSIC if self.ui_style.get() == "Classic" else MODERN
+        if self.strict is not None:
+            s.linux_strict_meter = self.strict.get()
         self.store.replace(s)
         self.set_startup(self.startup.get())
         self.on_saved()

@@ -20,8 +20,8 @@ from .settings import FADE, PAUSE, SettingsStore, app_folder
 
 class App:
     def __init__(self):
-        from . import winextras
-        self.win = winextras
+        from . import osal
+        self.win = osal
         self.store = SettingsStore()
         self.stop = threading.Event()
         self.ui = queue.Queue()
@@ -57,7 +57,7 @@ class App:
         return M(
             I(lambda item: self.engine.status if self.engine else "Starting...", None, enabled=False),
             M.SEPARATOR,
-            I(lambda item: f"On   ({s().hotkey})" if s().hotkey_enabled else "On",
+            I(lambda item: f"On   ({s().hotkey})" if s().hotkey_enabled and self.win.HOTKEY_SUPPORTED else "On",
               lambda icon, item: self.toggle(), checked=lambda item: s().enabled and not s().snooze_until),
             I("Quick levels...", lambda icon, item: self.ui.put("quick")),
             I("Snooze", M(
@@ -81,7 +81,7 @@ class App:
 
     def _open_folder(self):
         os.makedirs(app_folder(), exist_ok=True)
-        os.startfile(app_folder())  # type: ignore[attr-defined]
+        self.win.open_path(app_folder())
 
     def _on_engine_change(self, engine: Engine):
         if engine.state == OFF:
@@ -115,15 +115,13 @@ class App:
 
     # ------------------------------------------------------------ engine
     def _engine_thread(self):
-        from .audio import AudioBackend
-        from .media import MediaControl
         try:
-            backend = AudioBackend()
+            backend = self.win.make_audio_backend(self.store)
         except Exception as exc:
-            log.write(f"Couldn't open Windows audio: {exc!r}")
+            log.write(f"Couldn't open the system mixer: {exc!r}")
             self.engine_ready.set()
             return
-        self.engine = Engine(self.store, backend, MediaControl(), on_change=self._on_engine_change)
+        self.engine = Engine(self.store, backend, self.win.make_media(), on_change=self._on_engine_change)
         self.engine_ready.set()
         self.engine.run(self.stop)
 
@@ -230,10 +228,10 @@ class App:
 
 
 def main():
-    if sys.platform != "win32":
-        print("Spotify Ducker runs on Windows only.")
+    if sys.platform not in ("win32", "linux"):
+        print("Spotify Ducker runs on Windows and Linux.")
         return
-    from . import winextras
+    from . import osal as winextras
     def arg(name):
         try:
             return sys.argv[sys.argv.index(name) + 1]

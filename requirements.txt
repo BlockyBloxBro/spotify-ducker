@@ -1,11 +1,18 @@
-# Windows only. Pinned so the build is repeatable.
-pycaw==20260927
-comtypes==1.5.0
+# Pinned so the build is repeatable. Lines with "; sys_platform" only install on that system.
 psutil==7.2.2
 pystray==0.19.5
 pillow==13.0.0
-winrt-runtime==4.2.1
-winrt-Windows.Foundation==4!10.0.28000.2957
-winrt-Windows.Media.Control==4!10.0.28000.2957
-winrt-Windows.Foundation.Collections==4!10.0.28000.2957
 customtkinter==6.0.0
+
+# Windows
+pycaw==20260927; sys_platform == "win32"
+comtypes==1.5.0; sys_platform == "win32"
+winrt-runtime==4.2.1; sys_platform == "win32"
+winrt-Windows.Foundation==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Media.Control==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==4!10.0.28000.2957; sys_platform == "win32"
+
+# Linux (PulseAudio/PipeWire, MPRIS, and the tray menu through AppIndicator)
+pulsectl==24.12.0; sys_platform == "linux"
+jeepney==0.9.0; sys_platform == "linux"
+PyGObject==3.54.5; sys_platform == "linux"

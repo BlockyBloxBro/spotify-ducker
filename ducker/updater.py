@@ -5,10 +5,11 @@ background checks. It talks only to GitHub (api.github.com and GitHub's download
 for the one repository in version.py, and it downloads only after you say yes. Every download
 is checked against the SHA-256 fingerprint published with the release before it is used.
 
-The app ships as a folder (SpotifyDucker.exe plus an _internal folder). An update is
-installed like this, with no admin rights:
-  1. download SpotifyDucker-win64.zip, check its SHA-256, unpack it to a staging folder
-     in %LOCALAPPDATA%\\SpotifyDucker\\staging
+The app ships as a folder (SpotifyDucker.exe, or SpotifyDucker on Linux, plus an _internal
+folder). An update is installed like this, with no admin rights:
+  1. download SpotifyDucker-win64.zip (Linux: SpotifyDucker-linux-x64.tar.gz), check its
+     SHA-256, unpack it to a staging folder in %LOCALAPPDATA%\\SpotifyDucker\\staging
+     (Linux: ~/.cache/SpotifyDucker/staging)
   2. start the new copy from staging with --apply-update; the running copy quits
   3. the new copy waits for the old one to close, copies itself over the app's folder,
      starts the app from its usual place (so shortcuts and Start with Windows keep working),
@@ -29,13 +30,15 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+import tarfile
 import zipfile
 
 from . import log
+from .osal import EXE_NAME, IS_WINDOWS, RELEASE_ASSET
 from .version import UPDATE_REPO, __version__
 
-ZIP_ASSET = "SpotifyDucker-win64.zip"
-EXE_ASSET = "SpotifyDucker.exe"          # single-file build, kept so 0.2.0 can update
+ZIP_ASSET = RELEASE_ASSET                 # SpotifyDucker-win64.zip or SpotifyDucker-linux-x64.tar.gz
+EXE_ASSET = "SpotifyDucker.exe"          # Windows single-file build, kept so 0.2.0 can update
 ALLOWED_HOSTS = ("api.github.com", "github.com", "objects.githubusercontent.com",
                  "release-assets.githubusercontent.com")
 TIMEOUT_S = 30
@@ -110,7 +113,10 @@ def install_dir():
 
 
 def staging_root() -> str:
-    base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+    if IS_WINDOWS:
+        base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+    else:
+        base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
     return os.path.join(base, "SpotifyDucker", "staging")
 
 
@@ -119,23 +125,38 @@ def _downloads_dir():
     return d if os.path.isdir(d) else tempfile.gettempdir()
 
 
+def _inside(root: str, dest: str, name: str) -> None:
+    target = os.path.realpath(os.path.join(dest, name))
+    if not (target == root or target.startswith(root + os.sep)):
+        raise UpdateError("The update archive has an unsafe file path, so it won't be used.")
+
+
 def _safe_extract(blob: bytes, dest: str) -> None:
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        root = os.path.realpath(dest)
-        for m in z.infolist():
-            target = os.path.realpath(os.path.join(dest, m.filename))
-            if not (target == root or target.startswith(root + os.sep)):
-                raise UpdateError("The update archive has an unsafe file path, so it won't be used.")
-        z.extractall(dest)
+    root = os.path.realpath(dest)
+    if blob[:2] == b"PK":
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            for m in z.infolist():
+                _inside(root, dest, m.filename)
+            z.extractall(dest)
+        return
+    with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as t:
+        members = t.getmembers()
+        for m in members:
+            _inside(root, dest, m.name)
+            if not (m.isfile() or m.isdir() or m.issym()):
+                raise UpdateError("The update archive has an unusual file in it, so it won't be used.")
+            if m.issym():
+                _inside(root, dest, os.path.join(os.path.dirname(m.name), m.linkname))
+        t.extractall(dest, members=members, filter="data")
 
 
 def download(info: dict) -> str:
-    """Downloads and verifies the new version. Returns either the staged SpotifyDucker.exe
-    (ready to install) or, when this copy can't update itself, the path of the saved zip."""
+    """Downloads and verifies the new version. Returns either the staged app (ready to install)
+    or, when this copy can't update itself, the path of the saved archive."""
     blob = _verified(info.get("zip_url", ""), info.get("zip_sha_url", ""))
     version = re.sub(r"[^0-9A-Za-z.\-]", "", info.get("version", "new"))
     if install_dir() is None:
-        path = os.path.join(_downloads_dir(), f"SpotifyDucker-{version}-win64.zip")
+        path = os.path.join(_downloads_dir(), ZIP_ASSET.replace("SpotifyDucker-", f"SpotifyDucker-{version}-"))
         with open(path, "wb") as f:
             f.write(blob)
         log.write(f"Downloaded and verified version {version} to {path}.")
@@ -144,9 +165,9 @@ def download(info: dict) -> str:
     shutil.rmtree(stage, ignore_errors=True)
     os.makedirs(stage, exist_ok=True)
     _safe_extract(blob, stage)
-    exe = os.path.join(stage, "SpotifyDucker", "SpotifyDucker.exe")
+    exe = os.path.join(stage, "SpotifyDucker", EXE_NAME)
     if not os.path.isfile(exe):
-        raise UpdateError("The update archive doesn't contain SpotifyDucker.exe.")
+        raise UpdateError(f"The update archive doesn't contain {EXE_NAME}.")
     log.write(f"Downloaded and verified version {version}; ready to install.")
     return exe
 
@@ -160,7 +181,7 @@ def _clean_env() -> dict:
 
 
 def can_self_install(path: str) -> bool:
-    return path.lower().endswith(".exe") and install_dir() is not None
+    return os.path.basename(path) == EXE_NAME and os.path.isfile(path) and install_dir() is not None
 
 
 def install_and_restart(staged_exe: str) -> None:
@@ -189,9 +210,9 @@ def apply_update(target_dir: str) -> None:
     if os.path.isdir(dst_internal):
         _retry(shutil.rmtree, dst_internal)
     _retry(shutil.copytree, src_internal, dst_internal)
-    _retry(shutil.copy2, sys.executable, os.path.join(target_dir, "SpotifyDucker.exe"))
+    _retry(shutil.copy2, sys.executable, os.path.join(target_dir, EXE_NAME))
     stage = os.path.dirname(src_dir)
-    subprocess.Popen([os.path.join(target_dir, "SpotifyDucker.exe"), "--cleanup-staging", stage],
+    subprocess.Popen([os.path.join(target_dir, EXE_NAME), "--cleanup-staging", stage],
                      close_fds=True, env=_clean_env())
     log.write("Update installed; starting the new version.")
 

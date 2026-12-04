@@ -47,7 +47,8 @@ DEFAULT_GAME_FOLDERS = [
 
 
 def app_folder() -> str:
-    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    """Windows: %APPDATA%\\SpotifyDucker. Linux: ~/.config/SpotifyDucker."""
+    base = os.environ.get("APPDATA") or os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     return os.path.join(base, APP_NAME)
 
 
@@ -113,6 +114,7 @@ class Settings:
 
     setup_done: bool = False            # first-run setup finished
     ui_style: str = "modern"            # "modern" or "classic" windows
+    linux_strict_meter: bool = False    # Linux: don't use PulseAudio's peak meter, only stream state
 
     # Music volumes before a duck, so they can be put back after a crash.
     pending_restore: dict = field(default_factory=dict)
@@ -163,8 +165,9 @@ class Settings:
         return None
 
     def is_music_player(self, app: str) -> bool:
-        low = app.lower()
-        return any(m.lower() == low for m in self.music_players)
+        squash = lambda x: x.lower().replace(" ", "").replace("-", "").replace("_", "")  # noqa: E731
+        low = squash(app)
+        return any(squash(m) == low for m in self.music_players)
 
     def is_game(self, app: str, exe_path: str = "") -> bool:
         low = app.lower()
@@ -173,7 +176,7 @@ class Settings:
         if any(g.lower() == low for g in self.games):
             return True
         if self.games_auto_detect and exe_path:
-            p = exe_path.lower()
+            p = exe_path.lower().replace("/", "\\")   # Linux paths too, e.g. ~/.steam/.../steamapps/common
             return any(f.lower() in p for f in self.game_folders)
         return False
 
