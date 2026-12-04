@@ -1,0 +1,68 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # only used to attach the .exe to a release when you push a v* tag
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install libraries
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-build.txt pytest
+
+      - name: Test the logic
+        run: python -m pytest -q tests
+
+      - name: Point "Check for updates" at this repository (and set the version from the tag)
+        shell: pwsh
+        run: |
+          $f = "ducker/version.py"
+          (Get-Content $f) -replace '^UPDATE_REPO = .*', "UPDATE_REPO = `"${{ github.repository }}`"" | Set-Content $f
+          if ("${{ github.ref }}" -like "refs/tags/v*") {
+            $v = "${{ github.ref_name }}".TrimStart("v")
+            (Get-Content $f) -replace '^__version__ = .*', "__version__ = `"$v`"" | Set-Content $f
+          }
+          Get-Content $f
+
+      - name: Build SpotifyDucker.exe
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed
+          --name SpotifyDucker --icon assets/app.ico
+          --collect-all winrt --collect-data customtkinter --hidden-import pycaw.api.audiopolicy
+          run.pyw
+
+      - name: Write SHA-256 fingerprint
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash dist/SpotifyDucker.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  SpotifyDucker.exe" | Out-File -Encoding ascii -NoNewline dist/SpotifyDucker.exe.sha256
+          Get-Content dist/SpotifyDucker.exe.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpotifyDucker
+          path: |
+            dist/SpotifyDucker.exe
+            dist/SpotifyDucker.exe.sha256
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/SpotifyDucker.exe
+            dist/SpotifyDucker.exe.sha256

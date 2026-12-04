@@ -1,0 +1,437 @@
+"""The decision logic: when to lower or pause the music, and when to bring it back.
+
+This file has no Windows code in it, so it can be tested with fake audio sessions
+(see tests/test_engine.py). The Windows parts live in audio.py and media.py.
+
+A "session" (from audio.py) must provide:
+    key, name, exe_path, is_system, peak(), get_volume(), set_volume(v)
+A "media" object must provide:
+    pause(player_name) -> bool, play(player_name) -> bool
+"""
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Callable, Optional
+
+from . import log
+from .settings import DEFAULT, FADE, IGNORE, PAUSE, Settings, SettingsStore
+
+IDLE, ENGAGED, OVERRIDE, OFF = "idle", "engaged", "override", "off"
+
+
+@dataclass
+class _Activity:
+    first: float              # start of the current burst of sound
+    last: float               # last time this app was above the threshold
+    action: str
+    level: int
+    qualified: bool = False   # played long enough to count (not a short ding)
+
+
+@dataclass
+class SnapshotRow:
+    name: str
+    peak: float
+    role: str                 # "Music player", "Game", "Rule: ...", "Other app", "Ignored"
+    exe_path: str
+
+
+class Engine:
+    TICK_S = 0.05          # fade smoothness
+    EVAL_S = 0.2           # how often levels are checked
+    REFRESH_S = 1.0        # how often the list of audio sessions is re-read
+    GAP_HOLD_S = 0.35      # short gaps (between words) don't count as silence
+    MUSIC_HOLD_S = 2.0     # music counts as playing if heard in the last 2 s
+    PAUSE_GRACE_S = 2.5    # ignore the music's tail right after pausing it
+    RECOVERY_WINDOW_S = 60
+
+    def __init__(
+        self,
+        store: SettingsStore,
+        backend,
+        media,
+        clock: Callable[[], float] = time.monotonic,
+        wall: Callable[[], datetime] = datetime.now,
+        on_change: Optional[Callable[["Engine"], None]] = None,
+    ):
+        self.store = store
+        self.backend = backend
+        self.media = media
+        self.clock = clock
+        self.wall = wall
+        self.on_change = on_change
+
+        self.state = IDLE
+        self.status = "Starting..."
+        self.snapshot: list[SnapshotRow] = []
+
+        self._sessions: list = []
+        self._last_refresh = -1e9
+        self._last_eval = -1e9
+        self._apps: dict[str, _Activity] = {}
+        self._heard: dict[str, float] = {}
+        self._paused: dict[str, float] = {}
+        self._tried_pause: set[str] = set()
+
+        self._ducked: set[str] = set()          # music players whose volume we control
+        self._originals: dict[str, float] = {}  # session key -> volume before ducking
+        self._last_set: dict[str, float] = {}
+        self._released: set[str] = set()        # sessions the user changed by hand
+        self._factor = 1.0
+        self._target = 1.0
+        self._fade: Optional[tuple] = None      # (from, to, t0, duration)
+        self._reason: list[str] = []
+
+        self._recovery_until = clock() + self.RECOVERY_WINDOW_S
+        self._recovery_done = False
+        self._last_status_check = -1e9
+        self._pending_saved: dict = dict(store.current.pending_restore)
+
+    # ------------------------------------------------------------------ loop
+    def run(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            try:
+                self.tick()
+            except Exception as exc:  # keep running whatever happens
+                log.write(f"Engine error: {exc!r}")
+                self._last_refresh = -1e9
+            stop.wait(self.TICK_S)
+        self.shutdown()
+
+    def tick(self) -> None:
+        now = self.clock()
+        if now - self._last_refresh >= self.REFRESH_S:
+            self._sessions = self.backend.list_sessions()
+            self._last_refresh = now
+        if now - self._last_eval >= self.EVAL_S:
+            self._last_eval = now
+            self._evaluate(now)
+        self._apply_fade(now)
+
+    # --------------------------------------------------------------- helpers
+    def _classify(self, sess, s: Settings):
+        """Returns (role label, action, level %)."""
+        name = sess.name
+        if s.is_music_player(name):
+            return "Music player", None, None
+        if sess.is_system and s.ignore_system_sounds:
+            return "Ignored (system sounds)", IGNORE, None
+        rule = s.rule_for(name)
+        if rule is not None:
+            action, level, role = rule.action, rule.level, "Rule"
+        elif s.is_game(name, sess.exe_path):
+            action, level, role = s.games_action, s.games_level, "Game"
+        else:
+            action, level, role = DEFAULT, None, "Other app"
+        if action == DEFAULT:
+            action = s.mode
+        if level is None:
+            level = s.duck_level
+        if action == IGNORE:
+            role += " (ignored)"
+        elif action == PAUSE:
+            role += " (pauses music)"
+        else:
+            role += f" (lowers music to {level}%)"
+        return role, action, level
+
+    def is_on(self, s: Settings) -> bool:
+        now = self.wall()
+        return s.enabled and s.snoozed(now) is None and not s.in_quiet_hours(now)
+
+    def _player_sessions(self, name: str):
+        low = name.lower()
+        return [x for x in self._sessions if x.name.lower() == low]
+
+    # -------------------------------------------------------------- decide
+    def _evaluate(self, now: float) -> None:
+        s = self.store.current
+        thr = s.threshold_pct / 100.0
+        rows: list[SnapshotRow] = []
+        sounding: dict[str, tuple] = {}
+
+        for sess in self._sessions:
+            role, action, level = self._classify(sess, s)
+            peak = sess.peak()
+            rows.append(SnapshotRow(sess.name, peak, role, sess.exe_path))
+            if action is None:  # music player
+                if peak > thr:
+                    self._heard[sess.name] = now
+                continue
+            if action == IGNORE or peak <= thr:
+                continue
+            prev = sounding.get(sess.name)
+            if prev is None or (action == PAUSE and prev[0] != PAUSE):
+                sounding[sess.name] = (action, level)
+        self.snapshot = rows
+
+        min_s = s.min_sound_ms / 1000.0
+        for name, (action, level) in sounding.items():
+            act = self._apps.get(name)
+            if act is None or (not act.qualified and now - act.last > self.GAP_HOLD_S):
+                act = _Activity(first=now, last=now, action=action, level=level)
+                self._apps[name] = act
+            act.last, act.action, act.level = now, action, level
+            if not act.qualified and now - act.first >= min_s:
+                act.qualified = True
+                log.write(f"{name} is playing sound ({action}).")
+        for name in list(self._apps):
+            act = self._apps[name]
+            limit = s.restore_delay_s if act.qualified else self.GAP_HOLD_S
+            if now - act.last > limit:
+                del self._apps[name]
+
+        qualified = [(n, a) for n, a in self._apps.items() if a.qualified]
+        want_pause = any(a.action == PAUSE for _, a in qualified)
+        fade_levels = [a.level for _, a in qualified if a.action == FADE]
+        want_level = (min(fade_levels) / 100.0) if fade_levels else None
+        self._reason = sorted(n for n, _ in qualified)
+
+        self._crash_recovery(now, s)
+
+        if not self.is_on(s):
+            if self.state in (ENGAGED, OVERRIDE):
+                self._release(now, s)
+            self.state = OFF
+            self._set_status(s)
+            return
+        if self.state == OFF:
+            self.state = IDLE
+
+        playing = [n for n, t in self._heard.items()
+                   if now - t <= self.MUSIC_HOLD_S and n not in self._paused]
+
+        if self.state == IDLE:
+            if qualified and playing:
+                self._engage(now, s, playing, want_pause, want_level)
+        elif self.state == ENGAGED:
+            self._check_user_resumed(now)
+            if not qualified:
+                self._release(now, s)
+                self.state = IDLE
+            else:
+                if want_pause:
+                    self._upgrade_to_pause(now, s)
+                if self._ducked and want_level is not None and abs(want_level - self._target) > 1e-6:
+                    self._start_fade(now, want_level, s.fade_out_ms if want_level < self._target else s.fade_in_ms)
+                if not self._paused and not self._originals:
+                    self._ducked.clear()
+                    self._fade = None
+                    self._save_pending()
+                    self.state = OVERRIDE
+                    log.write("You took over the music; waiting for the other audio to stop.")
+        elif self.state == OVERRIDE:
+            if not qualified:
+                self.state = IDLE
+
+        self._set_status(s)
+
+    def _check_user_resumed(self, now) -> None:
+        """Smart resume: if you start (or stop and start) the music yourself, we never touch play/pause again."""
+        check_media = now - self._last_status_check >= 1.0
+        if check_media:
+            self._last_status_check = now
+        for n, t0 in list(self._paused.items()):
+            by_ear = now - t0 > self.PAUSE_GRACE_S and self._heard.get(n, -1e9) > t0 + self.PAUSE_GRACE_S
+            by_media = False
+            if check_media and now - t0 > 0.5:
+                status_fn = getattr(self.media, "status", None)
+                st = status_fn(n) if status_fn else None
+                by_media = st == "playing"
+            if by_ear or by_media:
+                log.write(f"You started {n} yourself; it won't be paused or resumed again until the other audio stops.")
+                del self._paused[n]
+
+    def _engage(self, now, s, playing, want_pause, want_level) -> None:
+        self._recovery_done = True
+        self._tried_pause = set()
+        to_fade = []
+        if want_pause:
+            for n in playing:
+                self._tried_pause.add(n)
+                if self.media.pause(n):
+                    self._paused[n] = now
+                    log.write(f"Paused {n} for {', '.join(self._reason)}.")
+                else:
+                    log.write(f"Couldn't pause {n}; lowering it instead.")
+                    to_fade.append(n)
+        else:
+            to_fade = list(playing)
+        if to_fade:
+            level = want_level if want_level is not None else s.duck_level / 100.0
+            self._ducked.update(to_fade)
+            self._capture_originals()
+            self._save_pending()
+            self._start_fade(now, level, s.fade_out_ms)
+            log.write(f"Lowering {', '.join(to_fade)} to {round(level * 100)}% for {', '.join(self._reason)}.")
+        self.state = ENGAGED if (self._paused or self._ducked) else IDLE
+
+    def _upgrade_to_pause(self, now, s) -> None:
+        for n in list(self._ducked):
+            if n in self._tried_pause:
+                continue
+            self._tried_pause.add(n)
+            if now - self._heard.get(n, -1e9) > self.MUSIC_HOLD_S:
+                continue
+            if self.media.pause(n):
+                self._paused[n] = now
+                for sess in self._player_sessions(n):
+                    orig = self._originals.pop(sess.key, None)
+                    self._last_set.pop(sess.key, None)
+                    if orig is not None:
+                        sess.set_volume(orig)
+                self._ducked.discard(n)
+                self._save_pending()
+                log.write(f"Paused {n} (a call or other pause-app started).")
+
+    def _release(self, now, s) -> None:
+        for n in list(self._paused):
+            if self.media.play(n):
+                log.write(f"Resumed {n}.")
+            else:
+                log.write(f"Couldn't resume {n}.")
+        self._paused.clear()
+        self._tried_pause.clear()
+        if self._ducked:
+            self._start_fade(now, 1.0, s.fade_in_ms)
+            log.write("Other audio stopped; bringing the music back up.")
+
+    # ---------------------------------------------------------------- fade
+    def _start_fade(self, now, to, ms) -> None:
+        self._target = to
+        if ms <= 0:
+            self._factor, self._fade = to, None
+        else:
+            self._fade = (self._factor, to, now, ms / 1000.0)
+
+    def _capture_originals(self) -> None:
+        for sess in self._sessions:
+            if sess.name in self._ducked and sess.key not in self._originals and sess.key not in self._released:
+                v = sess.get_volume()
+                if v is not None:
+                    self._originals[sess.key] = v
+
+    def _apply_fade(self, now) -> None:
+        if self._fade is not None:
+            f0, f1, t0, dur = self._fade
+            t = min(1.0, (now - t0) / dur) if dur > 0 else 1.0
+            eased = t * t * (3 - 2 * t)
+            self._factor = f0 + (f1 - f0) * eased
+            if t >= 1.0:
+                self._factor, self._fade = f1, None
+        if not self._ducked:
+            return
+
+        for sess in self._sessions:
+            if sess.name not in self._ducked or sess.key in self._released:
+                continue
+            v = sess.get_volume()
+            if v is None:
+                continue
+            if sess.key not in self._originals:
+                self._originals[sess.key] = v
+            last = self._last_set.get(sess.key)
+            if last is not None and abs(v - last) > 0.02:
+                log.write(f"You changed {sess.name}'s volume; leaving it where you put it.")
+                self._released.add(sess.key)
+                self._originals.pop(sess.key, None)
+                self._last_set.pop(sess.key, None)
+                continue
+            want = self._originals[sess.key] * self._factor
+            if last is None or abs(want - last) > 0.0005:
+                if sess.set_volume(want):
+                    self._last_set[sess.key] = want
+
+        if self._fade is None and self._factor >= 0.9999 and self.state != ENGAGED:
+            self._finish_restore()
+
+    def _finish_restore(self) -> None:
+        for sess in self._sessions:
+            orig = self._originals.get(sess.key)
+            if orig is not None:
+                sess.set_volume(orig)
+        self._ducked.clear()
+        self._originals.clear()
+        self._last_set.clear()
+        self._released.clear()
+        self._factor = self._target = 1.0
+        self._save_pending()
+
+    # ---------------------------------------------------- crash recovery
+    def _save_pending(self) -> None:
+        pending = {}
+        for sess in self._sessions:
+            orig = self._originals.get(sess.key)
+            if orig is not None and sess.name not in pending:
+                pending[sess.name] = round(orig, 4)
+        if pending != self._pending_saved:
+            self._pending_saved = pending
+            self.store.update(lambda st: setattr(st, "pending_restore", dict(pending)))
+
+    def _crash_recovery(self, now, s) -> None:
+        """If the app was closed while the music was lowered, put the volume back."""
+        if not self._pending_saved or self._ducked or self._recovery_done:
+            return
+        if now > self._recovery_until:
+            self._save_pending()
+            return
+        remaining = dict(self._pending_saved)
+        for sess in self._sessions:
+            want = remaining.get(sess.name)
+            if want is None:
+                continue
+            v = sess.get_volume()
+            if v is not None and v < want - 0.01:
+                sess.set_volume(want)
+                log.write(f"Put {sess.name}'s volume back to {round(want * 100)}% after an unexpected exit.")
+            remaining.pop(sess.name, None)
+        if remaining != self._pending_saved:
+            self._pending_saved = remaining
+            self.store.update(lambda st: setattr(st, "pending_restore", dict(remaining)))
+
+    # -------------------------------------------------------------- status
+    def _set_status(self, s: Settings) -> None:
+        now = self.wall()
+        reason = ", ".join(self._reason) or "other audio"
+        if self.state == OFF:
+            until = s.snoozed(now)
+            if not s.enabled:
+                text = "Off"
+            elif until is not None:
+                text = f"Snoozed until {until:%I:%M %p}".replace(" 0", " ")
+            else:
+                text = f"Quiet hours until {s.quiet_end}"
+        elif self.state == ENGAGED:
+            parts = []
+            if self._paused:
+                parts.append("Paused " + ", ".join(sorted(self._paused)))
+            if self._ducked:
+                parts.append(f"Lowered {', '.join(sorted(self._ducked))} to {round(self._target * 100)}%")
+            text = " and ".join(parts) + f" for {reason}"
+        elif self.state == OVERRIDE:
+            text = f"You took over; waiting for {reason} to stop"
+        else:
+            playing = [n for n, t in self._heard.items() if self.clock() - t <= self.MUSIC_HOLD_S]
+            text = "Watching" + (f" ({', '.join(sorted(playing))} playing)" if playing else "")
+        if text != self.status:
+            self.status = text
+            if self.on_change:
+                try:
+                    self.on_change(self)
+                except Exception as exc:
+                    log.write(f"Status update failed: {exc!r}")
+
+    # ------------------------------------------------------------ shutdown
+    def shutdown(self) -> None:
+        """Put everything back right away (used when quitting)."""
+        try:
+            for n in list(self._paused):
+                self.media.play(n)
+            self._paused.clear()
+            if self._ducked:
+                self._finish_restore()
+        except Exception as exc:
+            log.write(f"Shutdown restore failed: {exc!r}")
