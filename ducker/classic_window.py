@@ -241,7 +241,7 @@ class ClassicSettingsWindow(SettingsActions):
         ttk.Button(lb, text="Add as a music player", command=self._player_from_live).pack(side="left")
         db = ttk.Frame(live)
         db.pack(fill="x", pady=(8, 0))
-        self.debug_var = tk.StringVar(value="Meter looks wrong? Press, then move Spotify's own volume slider.")
+        self.debug_var = tk.StringVar(value="Meter looks wrong? Press, then move your music player's own volume slider.")
         ttk.Button(db, text="Copy debug info", command=lambda: self._copy_debug(self.debug_var.set)).pack(side="left")
         ttk.Label(db, textvariable=self.debug_var, style="Hint.TLabel").pack(side="left", padx=8)
 

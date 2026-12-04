@@ -96,13 +96,22 @@ class Engine:
 
     # ------------------------------------------------------------------ loop
     def run(self, stop: threading.Event) -> None:
+        # Paced against a fixed schedule with time.sleep: on Windows, Event.wait() rounds up to the
+        # 15.6 ms system tick (1/30 s became about 47 ms, so only ~21 checks a second), while
+        # time.sleep uses a high-resolution timer (Python 3.11+). Time spent working counts too.
+        next_at = time.monotonic()
         while not stop.is_set():
             try:
                 self.tick()
             except Exception as exc:  # keep running whatever happens
                 log.write(f"Engine error: {exc!r}")
                 self._last_refresh = -1e9
-            stop.wait(self.TICK_S)
+            next_at += self.TICK_S
+            delay = next_at - time.monotonic()
+            if delay < -self.TICK_S:      # fell far behind (PC asleep, busy): start fresh
+                next_at = time.monotonic()
+            elif delay > 0:
+                time.sleep(delay)
         self.shutdown()
 
     def tick(self) -> None:
@@ -135,6 +144,26 @@ class Engine:
         if d is None:
             return
         d["evals"] += 1
+        out_fn = getattr(self.backend, "debug_output_level", None)
+        if out_fn is not None:
+            v = out_fn()
+            if isinstance(v, float):
+                d.setdefault("out", []).append(v)
+            else:
+                d["out_err"] = v
+        # A timeline of the loudest music player, 4 readings a second, to see the slider move.
+        if d["evals"] % max(1, int(round(1 / (4 * self.EVAL_S)))) == 0:
+            music = [x for x in self._sessions if self.store.current.is_music_player(x.name)]
+            if music:
+                try:
+                    top = max(music, key=lambda x: getattr(x, "raw_peak", x.peak)())
+                    raw = getattr(top, "raw_peak", top.peak)()
+                    outs = d.get("out", [])
+                    d.setdefault("timeline", []).append(
+                        f"{now - d['t0']:4.1f}s {top.name} raw={raw:.2f} shown={top.peak():.2f} vol={top.get_volume() or 0:.2f}"
+                        + (f" speakers={max(outs[-8:]):.2f}" if outs else ""))
+                except Exception:
+                    pass
         for sess in self._sessions:
             fn = getattr(sess, "debug", None)
             try:
@@ -173,6 +202,12 @@ class Engine:
                             if k in r["max"])
             errs = "  ".join(f"{k}={v}" for k, v in last.items() if isinstance(v, str) and v.startswith("error"))
             lines.append(f"{r['name']}: {rng}  {extra}" + (f"  {errs}" if errs and errs not in extra else ""))
+        if d.get("out"):
+            lines.append(f"Speakers overall level: {min(d['out']):.3f}..{max(d['out']):.3f}")
+        if d.get("out_err"):
+            lines.append(f"Speakers overall level: {d['out_err']}")
+        if d.get("timeline"):
+            lines += ["", "Music player over time:"] + d["timeline"]
         return "\n".join(lines)
 
     # --------------------------------------------------------------- helpers

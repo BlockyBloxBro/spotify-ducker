@@ -397,8 +397,8 @@ class SettingsWindow(SettingsActions):
         self._live_first = self.live_card._next_row
 
         c = self._card(page, "Troubleshooting",
-                       "If a meter looks wrong, press this, then move Spotify's own volume slider (for example "
-                       "from 100% to 20%) during the 4 seconds. It copies the raw readings so you can paste them "
+                       "If a meter looks wrong, press this, then move your music player's own volume slider (for "
+                       "example from 100% to 20%) during the 4 seconds. It copies the raw readings so you can paste them "
                        "into a bug report. Nothing is sent anywhere.")
         r = self._row(c)
         T.ghost_button(c, "Copy debug info", lambda: self._copy_debug(

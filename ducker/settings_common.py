@@ -156,7 +156,7 @@ class SettingsActions:
             on_status("The app isn't running its checks yet.")
             return
         engine.request_debug(4.0)
-        on_status("Recording for 4 seconds... move Spotify's volume slider now.")
+        on_status("Recording for 4 seconds... move your music player's volume slider now.")
 
         def poll(tries=0):
             text = engine.debug_result

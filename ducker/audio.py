@@ -61,7 +61,7 @@ class Session:
 
     def raw_peak(self) -> float:
         """The session's meter as Windows reports it. Windows measures it BEFORE the app's own
-        volume (the volume mixer slider, which is also what Spotify's in-app slider moves)."""
+        volume (the volume mixer slider). Some players' in-app sliders don't use that volume at all."""
         try:
             if self._meter is None:
                 self._meter = self._ctl.QueryInterface(IAudioMeterInformation)
@@ -135,6 +135,21 @@ class AudioBackend:
         self._managers: list[tuple[str, object]] = []
         self._devices_age = 1e9
         self._names: dict[int, tuple[str, str]] = {}
+        self._out_meter = None
+
+    def debug_output_level(self):
+        """Debug info only: the default speakers' overall level meter (all apps mixed, the same
+        meter the Windows volume flyout shows). Lets us see whether Spotify's own slider changes
+        what actually reaches the speakers."""
+        try:
+            if self._out_meter is None:
+                dev = self._enum.GetDefaultAudioEndpoint(E_RENDER, 1)  # eMultimedia
+                self._out_meter = dev.Activate(IAudioMeterInformation._iid_, CLSCTX_ALL, None).QueryInterface(
+                    IAudioMeterInformation)
+            return float(self._out_meter.GetPeakValue())
+        except Exception as exc:
+            self._out_meter = None
+            return f"error {exc!r}"
 
     def _refresh_devices(self):
         managers = []
