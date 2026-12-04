@@ -21,6 +21,8 @@ def apply() -> None:
     if _applied:
         return
     _applied = True
+    # The mouse wheel only scrolls pages; it never changes a slider (AJ found that confusing).
+    ctk.CTkSlider._mouse_scroll_event = lambda self, event: None
     ctk.set_appearance_mode("system")
     ctk.set_default_color_theme("blue")
     t = ctk.ThemeManager.theme

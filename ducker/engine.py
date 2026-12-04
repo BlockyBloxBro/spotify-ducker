@@ -98,7 +98,8 @@ class Engine:
             except Exception as exc:  # keep running whatever happens
                 log.write(f"Engine error: {exc!r}")
                 self._last_refresh = -1e9
-            stop.wait(self.TICK_S)
+            # Wake 20 times a second only while fading; otherwise 5 times a second is plenty.
+            stop.wait(self.TICK_S if self._fade is not None else self.EVAL_S)
         self.shutdown()
 
     def tick(self) -> None:
@@ -106,7 +107,7 @@ class Engine:
         if now - self._last_refresh >= self.REFRESH_S:
             self._sessions = self.backend.list_sessions()
             self._last_refresh = now
-        if now - self._last_eval >= self.EVAL_S:
+        if now - self._last_eval >= self.EVAL_S - 0.02:
             self._last_eval = now
             self._evaluate(now)
         self._apply_fade(now)

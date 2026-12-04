@@ -24,6 +24,10 @@ def classic_style(widget):
         style.theme_use("clam")
     style.configure("Hint.TLabel", foreground="#5b6270")
     style.configure("Title.TLabel", font=("TkDefaultFont", 10, "bold"))
+    # The mouse wheel never changes number boxes or drop-downs; it only scrolls lists.
+    for cls in ("TSpinbox", "TCombobox", "TScale", "Spinbox", "Scale"):
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<Shift-MouseWheel>"):
+            widget.bind_class(cls, seq, lambda e: "break")
     return style
 
 
