@@ -11,7 +11,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 from .settings import (ACTION_LABELS, ACTIONS, DEFAULT, FADE, IGNORE, PAUSE, AppRule, Settings,
                        normalize_name, parse_hhmm)
-from .settings_common import ABOUT_ACCESS, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
+from .settings_common import ABOUT_ACCESS, ABOUT_USAGE, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
 
 LABEL_TO_ACTION = {v: k for k, v in ACTION_LABELS.items()}
 GAME_ACTIONS = [FADE, PAUSE, IGNORE, DEFAULT]
@@ -502,6 +502,7 @@ class ClassicSettingsWindow(SettingsActions):
         ttk.Label(f, text=f"Spotify Ducker, version {__version__}", style="Title.TLabel").pack(anchor="w")
         ttk.Label(f, text=ABOUT_WHAT, wraplength=700, justify="left").pack(anchor="w", pady=(10, 0))
         ttk.Label(f, text=ABOUT_ACCESS, wraplength=700, justify="left").pack(anchor="w", pady=(10, 0))
+        ttk.Label(f, text=ABOUT_USAGE, wraplength=700, justify="left").pack(anchor="w", pady=(10, 0))
         if UPDATE_REPO:
             ttk.Label(f, text=f"Source code: github.com/{UPDATE_REPO}", style="Hint.TLabel").pack(anchor="w", pady=(12, 0))
 

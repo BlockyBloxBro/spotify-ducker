@@ -241,3 +241,22 @@ def test_smart_resume_user_played_then_paused():
     chrome.level = 0.0
     run(eng, clock, 5)
     assert ("play", "Spotify") not in media.calls
+
+
+def run30(eng, clock, seconds):
+    end = clock.t + seconds
+    while clock.t < end:
+        eng.tick()
+        clock.t += 1 / 30
+
+
+def test_thirty_per_second_short_sounds_still_ignored():
+    eng, clock, spotify, chrome, _ = make()
+    chrome.level = 0.5
+    run30(eng, clock, 0.4)      # shorter than the 0.5 s filter
+    chrome.level = 0.0
+    run30(eng, clock, 2)
+    assert eng.state == IDLE and spotify.volume == 0.8
+    chrome.level = 0.5
+    run30(eng, clock, 0.7)      # longer than the filter
+    assert eng.state == ENGAGED

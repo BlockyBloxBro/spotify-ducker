@@ -11,7 +11,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from . import ui_theme as T
-from .settings_common import ABOUT_ACCESS, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
+from .settings_common import ABOUT_ACCESS, ABOUT_USAGE, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
 from .settings import DEFAULT, FADE, IGNORE, PAUSE, AppRule, Settings, normalize_name, parse_hhmm
 
 SHORT = {DEFAULT: "Main setting", FADE: "Lower music", PAUSE: "Pause music", IGNORE: "Ignore"}
@@ -582,7 +582,8 @@ class SettingsWindow(SettingsActions):
         t.pack(side="left", padx=14)
         ctk.CTkLabel(t, text="Spotify Ducker", font=T.font(18, "bold"), anchor="w").pack(anchor="w")
         ctk.CTkLabel(t, text=f"Version {__version__}", text_color=T.MUTED, anchor="w").pack(anchor="w")
-        for title, text in (("What it does", ABOUT_WHAT), ("What it can access", "It reads " + ABOUT_ACCESS.split(": ", 1)[1])):
+        for title, text in (("What it does", ABOUT_WHAT), ("What it can access", "It reads " + ABOUT_ACCESS.split(": ", 1)[1]),
+                            ("How much it uses", ABOUT_USAGE.split(": ", 1)[1][0].upper() + ABOUT_USAGE.split(": ", 1)[1][1:])):
             ctk.CTkLabel(c, text=title, font=T.font(14, "bold"), anchor="w").grid(
                 row=self._row(c), column=0, columnspan=3, sticky="w", padx=18, pady=(10, 0))
             ctk.CTkLabel(c, text=text, font=T.font(13), anchor="w", justify="left", wraplength=600).grid(

@@ -2,7 +2,7 @@ name: Build and publish Windows app
 
 # Every push to main builds and tests the app.
 # If ducker/version.py has a version that hasn't been released yet, this also creates the
-# vX.Y.Z tag and GitHub release and attaches SpotifyDucker.exe plus its SHA-256 file.
+# vX.Y.Z tag and GitHub release and attaches SpotifyDucker-win64.zip (the app folder) plus SHA-256 files.
 # So a release happens only when someone raises the version number (AJ approves each bump).
 
 on:
@@ -56,26 +56,37 @@ jobs:
           else { "new=true" >> $env:GITHUB_OUTPUT; Write-Host "New version: will publish." }
           exit 0
 
-      - name: Build SpotifyDucker.exe
+      - name: Build the app folder (one process, fast start)
         run: >
-          pyinstaller --noconfirm --clean --onefile --windowed
+          pyinstaller --noconfirm --clean --onedir --windowed
           --name SpotifyDucker --icon assets/app.ico
           --collect-all winrt --collect-data customtkinter --hidden-import pycaw.api.audiopolicy
           run.pyw
 
-      - name: Write SHA-256 fingerprint
+      - name: Build the single-file .exe (only so 0.2.0 copies can update themselves)
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed
+          --name SpotifyDucker --icon assets/app.ico
+          --distpath dist-onefile --workpath build-onefile
+          --collect-all winrt --collect-data customtkinter --hidden-import pycaw.api.audiopolicy
+          run.pyw
+
+      - name: Zip the folder and write SHA-256 fingerprints
         shell: pwsh
         run: |
-          $h = (Get-FileHash dist/SpotifyDucker.exe -Algorithm SHA256).Hash.ToLower()
-          "$h  SpotifyDucker.exe" | Out-File -Encoding ascii -NoNewline dist/SpotifyDucker.exe.sha256
-          Get-Content dist/SpotifyDucker.exe.sha256
+          New-Item -ItemType Directory -Force out | Out-Null
+          Compress-Archive -Path dist/SpotifyDucker -DestinationPath out/SpotifyDucker-win64.zip
+          Copy-Item dist-onefile/SpotifyDucker.exe out/SpotifyDucker.exe
+          foreach ($n in "SpotifyDucker-win64.zip", "SpotifyDucker.exe") {
+            $h = (Get-FileHash "out/$n" -Algorithm SHA256).Hash.ToLower()
+            "$h  $n" | Out-File -Encoding ascii -NoNewline "out/$n.sha256"
+          }
+          Get-ChildItem out
 
       - uses: actions/upload-artifact@v4
         with:
           name: SpotifyDucker
-          path: |
-            dist/SpotifyDucker.exe
-            dist/SpotifyDucker.exe.sha256
+          path: out/*
 
       - name: Publish release v${{ steps.ver.outputs.version }}
         if: steps.rel.outputs.new == 'true' && github.ref == 'refs/heads/main'
@@ -86,5 +97,7 @@ jobs:
           name: Spotify Ducker ${{ steps.ver.outputs.version }}
           body_path: RELEASE_NOTES.md
           files: |
-            dist/SpotifyDucker.exe
-            dist/SpotifyDucker.exe.sha256
+            out/SpotifyDucker-win64.zip
+            out/SpotifyDucker-win64.zip.sha256
+            out/SpotifyDucker.exe
+            out/SpotifyDucker.exe.sha256

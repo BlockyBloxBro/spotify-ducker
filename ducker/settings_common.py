@@ -28,6 +28,11 @@ ABOUT_ACCESS = (
     "Check for updates, which asks GitHub for a newer version and downloads one only if you say yes."
 )
 
+ABOUT_USAGE = (
+    "Computer use: very light. It checks each app's loudness 30 times a second, typically using "
+    "about 1% of one CPU core and about 40 to 80 MB of memory, as a single process. No graphics card use, and no network use unless you check for updates."
+)
+
 
 class SettingsActions:
     # Each window sets: win, s, store, on_saved, request_quit, play_test
@@ -186,6 +191,7 @@ class SettingsActions:
                 except OSError as exc:
                     self._set_update_status(f"Couldn't swap in the new version: {exc}")
                     return
-            self._set_update_status(f"Downloaded and verified: {path}. Quit the app and run that file.")
+            self._set_update_status(f"Downloaded and verified: {path}. This folder can't be updated in place, "
+                                    "so quit the app and unzip that file over it.")
 
         self._background(lambda: updater.download(info), done)

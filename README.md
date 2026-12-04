@@ -8,12 +8,16 @@ Version 0.2. It has been tested with simulated audio but **not yet on a real Win
 
 You need Windows 10 (1809 or later) or Windows 11.
 
-### Option A: build the .exe on your PC (about 5 minutes)
+### Easiest: download it
+
+Download `SpotifyDucker-win64.zip` from the [latest release](https://github.com/BlockyBloxBro/spotify-ducker/releases/latest), unzip it anywhere, and double-click `SpotifyDucker.exe` inside the `SpotifyDucker` folder. Keep the `_internal` folder next to it; the app needs it. Running as a folder means one process and a fast start.
+
+### Option A: build it on your PC (about 5 minutes)
 
 1. Install **Python 3.12** from <https://www.python.org/downloads/>. On the first installer screen, tick **"Add python.exe to PATH"**.
 2. Unzip this folder anywhere, for example `Documents\spotify-ducker`.
-3. Double-click **`build.bat`**. It downloads the libraries and builds the app. When it finishes, it prints where the app is: `dist\SpotifyDucker.exe`.
-4. Double-click `SpotifyDucker.exe`. A round icon with sound bars appears by the clock. The first time, a three-step setup asks: lower or pause, which music app, and start with Windows.
+3. Double-click **`build.bat`**. It downloads the libraries and builds the app into the folder `dist\SpotifyDucker\`.
+4. Move that folder wherever you like (for example `Documents\SpotifyDucker`) and double-click `SpotifyDucker.exe` inside it. A round icon with sound bars appears by the clock. The first time, a three-step setup asks: lower or pause, which music app, and start with Windows.
 
 If Windows SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**. This happens with any new app that isn't code-signed.
 
@@ -21,7 +25,7 @@ To try changes without rebuilding, double-click `run-from-source.bat` instead.
 
 ### Option B: let GitHub build it
 
-If you put this folder in a GitHub repository, the included workflow (`.github/workflows/build.yml`) builds the .exe on GitHub's Windows machines on every push. Open the repository's **Actions** tab, click the latest run, and download **SpotifyDucker** under Artifacts.
+If you put this folder in a GitHub repository, the included workflow (`.github/workflows/build.yml`) builds the app on GitHub's Windows machines on every push. Open the repository's **Actions** tab, click the latest run, and download **SpotifyDucker** under Artifacts.
 
 ## Using it
 
@@ -63,7 +67,7 @@ The menu has **On** (also the hotkey, Ctrl+Alt+M by default), **Quick levels** (
 The app is built to touch as little as possible:
 
 - **No admin rights.** It runs as you (`asInvoker`) and never asks to elevate.
-- **No network, with one exception you control.** No Spotify login, no API keys, no telemetry, and no automatic or background checks of any kind. The only network code is the **Check for updates** button in Settings > Options. It runs only when you press it, contacts only GitHub (for `BlockyBloxBro/spotify-ducker`), tells you whether a newer version exists, and downloads only if you say yes. The download is checked against the SHA-256 fingerprint published with the release and thrown away if it doesn't match. The old version is kept as `SpotifyDucker.old.exe`.
+- **No network, with one exception you control.** No Spotify login, no API keys, no telemetry, and no automatic or background checks of any kind. The only network code is the **Check for updates** button in Settings > Options. It runs only when you press it, contacts only GitHub (for `BlockyBloxBro/spotify-ducker`), tells you whether a newer version exists, and downloads only if you say yes. The download is checked against the SHA-256 fingerprint published with the release and thrown away if it doesn't match. It's unpacked into `%LOCALAPPDATA%\SpotifyDucker\staging`, copied over the app's folder after the app closes, and the staging copy is then deleted. The app stays in the same place, so shortcuts and Start with Windows keep working.
 - **No recording.** It uses the Windows Core Audio *session* API, the same data the volume mixer shows. It reads one loudness number per app and sets the volume of your music players. It never opens a recording stream, never reads audio samples and never touches your microphone.
 - **Pausing** goes through Windows' own media controls (the same as the volume flyout and lock screen). It is aimed at the music player's media session only, so it can't pause your video or call.
 - **No keyboard hook.** The hotkey uses `RegisterHotKey`, so Windows only tells the app when that exact combination is pressed. It never sees anything else you type.
@@ -76,7 +80,7 @@ To remove the app, quit it, untick Start with Windows first if you turned it on,
 
 ## Publishing a new version (GitHub)
 
-Releases publish themselves. Every push to `main` builds and tests the app. When `__version__` in `ducker/version.py` is a version that hasn't been released yet, the workflow also creates the `vX.Y.Z` tag and release, using `RELEASE_NOTES.md` as the description, and attaches `SpotifyDucker.exe` and `SpotifyDucker.exe.sha256`.
+Releases publish themselves. Every push to `main` builds and tests the app. When `__version__` in `ducker/version.py` is a version that hasn't been released yet, the workflow also creates the `vX.Y.Z` tag and release, using `RELEASE_NOTES.md` as the description, and attaches `SpotifyDucker-win64.zip` (the app folder) with its SHA-256 file. It also attaches a single-file `SpotifyDucker.exe` so copies of 0.2.0, which expect that file, can still update themselves.
 
 To release: update `RELEASE_NOTES.md`, raise the version number, and push. Pushes that don't change the version only build; they never publish. The repository must stay **public** so the update button can read releases without signing in.
 

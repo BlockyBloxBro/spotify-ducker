@@ -40,8 +40,8 @@ class SnapshotRow:
 
 
 class Engine:
-    TICK_S = 0.05          # fade smoothness
-    EVAL_S = 0.2           # how often levels are checked
+    TICK_S = 1 / 30        # loop and fade rate: 30 times a second
+    EVAL_S = 1 / 30        # how often levels are checked: 30 times a second
     REFRESH_S = 1.0        # how often the list of audio sessions is re-read
     GAP_HOLD_S = 0.35      # short gaps (between words) don't count as silence
     MUSIC_HOLD_S = 2.0     # music counts as playing if heard in the last 2 s
@@ -98,8 +98,7 @@ class Engine:
             except Exception as exc:  # keep running whatever happens
                 log.write(f"Engine error: {exc!r}")
                 self._last_refresh = -1e9
-            # Wake 20 times a second only while fading; otherwise 5 times a second is plenty.
-            stop.wait(self.TICK_S if self._fade is not None else self.EVAL_S)
+            stop.wait(self.TICK_S)
         self.shutdown()
 
     def tick(self) -> None:
@@ -107,7 +106,7 @@ class Engine:
         if now - self._last_refresh >= self.REFRESH_S:
             self._sessions = self.backend.list_sessions()
             self._last_refresh = now
-        if now - self._last_eval >= self.EVAL_S - 0.02:
+        if now - self._last_eval >= self.EVAL_S - 0.005:
             self._last_eval = now
             self._evaluate(now)
         self._apply_fade(now)

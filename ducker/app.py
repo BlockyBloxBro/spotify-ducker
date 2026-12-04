@@ -234,11 +234,27 @@ def main():
         print("Spotify Ducker runs on Windows only.")
         return
     from . import winextras
-    if "--wait-for-pid" in sys.argv:  # started by the updater: let the old copy finish quitting
+    def arg(name):
         try:
-            winextras.wait_for_pid(int(sys.argv[sys.argv.index("--wait-for-pid") + 1]))
-        except (IndexError, ValueError):
+            return sys.argv[sys.argv.index(name) + 1]
+        except (ValueError, IndexError):
+            return None
+
+    if arg("--wait-for-pid"):  # started by the updater: let the old copy finish quitting
+        try:
+            winextras.wait_for_pid(int(arg("--wait-for-pid")))
+        except ValueError:
             pass
+    if arg("--apply-update"):  # the new version, running from staging, installs itself
+        from . import updater
+        try:
+            updater.apply_update(arg("--apply-update"))
+        except Exception as exc:
+            log.write(f"Installing the update failed: {exc!r}")
+        return
+    if arg("--cleanup-staging"):
+        from . import updater
+        threading.Thread(target=updater.cleanup_staging, args=(arg("--cleanup-staging"),), daemon=True).start()
     if winextras.already_running():
         return
     App().run()

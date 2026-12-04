@@ -1,5 +1,5 @@
 @echo off
-rem Builds dist\SpotifyDucker.exe. Double-click this file on Windows.
+rem Builds the app into dist\SpotifyDucker\. Double-click this file on Windows.
 cd /d "%~dp0"
 
 where py >nul 2>nul
@@ -19,14 +19,14 @@ python -m pip install --upgrade pip >nul
 pip install -r requirements-build.txt || goto :fail
 
 echo [3/3] Building the .exe ...
-pyinstaller --noconfirm --clean --onefile --windowed ^
+pyinstaller --noconfirm --clean --onedir --windowed ^
   --name SpotifyDucker --icon assets\app.ico ^
   --collect-all winrt --collect-data customtkinter --hidden-import pycaw.api.audiopolicy ^
   run.pyw || goto :fail
 
 echo.
-echo Done! Your app is at: %cd%\dist\SpotifyDucker.exe
-echo Move it anywhere you like, then double-click it. It appears by the clock.
+echo Done! Your app is in: %cd%\dist\SpotifyDucker\
+echo Move that whole folder anywhere you like, then double-click SpotifyDucker.exe inside it.
 pause
 exit /b 0
 
