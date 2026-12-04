@@ -1,12 +1,13 @@
-**Download:** `SpotifyDucker-win64.zip`. Unzip it anywhere and run `SpotifyDucker.exe` inside the `SpotifyDucker` folder. Each download has a `.sha256` fingerprint next to it.
+**Windows:** `SpotifyDucker-win64.zip`. Unzip it anywhere and run `SpotifyDucker.exe` inside the `SpotifyDucker` folder.
+**Linux (new):** `SpotifyDucker-linux-x64.tar.gz`. Unpack it and run `SpotifyDucker/SpotifyDucker`. Needs PipeWire or PulseAudio; see the README for details.
+Each download has a `.sha256` fingerprint next to it.
 
-Already on 0.2.0? Open Settings > Options > **Check for updates**.
+Already on 0.2.0 or 0.3.0? Open Settings > Options > **Check for updates**.
 
-What's new in 0.3.0:
-- Ships as a folder: one process and a faster start (no unpacking into Temp)
-- Checks app loudness 30 times a second for quicker reactions (about 1% of one CPU core)
-- The mouse wheel no longer changes settings; it only scrolls
-- New About page: what the app does, what it can access, and how much it uses
-- Updates install into the same folder, so shortcuts and Start with Windows keep working
+What's new in 0.4.0:
+- **Linux version**: lowers or pauses music through PipeWire/PulseAudio and MPRIS, with the same settings, rules, tray menu and update button. The on/off hotkey is Windows-only for now.
+- Playing now shows each app's real loudness with a percentage. Before, the bar filled up at normal volume, so lowering Spotify looked like it did nothing.
+- Apps muted or set to 0 in the volume mixer no longer lower your music.
+- Fixed: after updating from 0.2.0, the app could keep running the old version's code (checking only 5 times a second) and warn that it "failed to remove temporary directory".
 
 Windows may show SmartScreen the first time ("More info" > "Run anyway") because the app isn't code-signed.
