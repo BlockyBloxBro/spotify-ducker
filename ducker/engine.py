@@ -5,6 +5,7 @@ This file has no Windows code in it, so it can be tested with fake audio session
 
 A "session" (from audio.py) must provide:
     key, name, exe_path, is_system, peak(), get_volume(), set_volume(v)
+    (optional) raw_peak(): loudness before the app's own volume, if the system reports that
 A "media" object must provide:
     pause(player_name) -> bool, play(player_name) -> bool
 """
@@ -158,10 +159,11 @@ class Engine:
 
         for sess in self._sessions:
             role, action, level = self._classify(sess, s)
-            peak = sess.peak()
+            peak = sess.peak()   # how loud it really is (after the app's own volume)
             rows.append(SnapshotRow(sess.name, peak, role, sess.exe_path))
-            if action is None:  # music player
-                if peak > thr:
+            if action is None:  # music player: "is it playing?" ignores how far we lowered it
+                raw = getattr(sess, "raw_peak", None)
+                if (raw() if raw else peak) > thr:
                     self._heard[sess.name] = now
                 continue
             if action == IGNORE or peak <= thr:

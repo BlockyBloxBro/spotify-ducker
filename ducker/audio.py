@@ -58,19 +58,25 @@ class Session:
         self._meter = None
         self._vol = None
 
-    def peak(self) -> float:
+    def raw_peak(self) -> float:
+        """The session's meter as Windows reports it. Windows measures it BEFORE the app's own
+        volume (the volume mixer slider, which is also what Spotify's in-app slider moves)."""
         try:
             if self._meter is None:
                 self._meter = self._ctl.QueryInterface(IAudioMeterInformation)
-            value = float(self._meter.GetPeakValue())
+            return float(self._meter.GetPeakValue())
         except Exception:
             return 0.0
-        # An app muted (or set to 0) in the volume mixer can't be heard, so it counts as silent.
+
+    def peak(self) -> float:
+        """How loud the app actually is: the meter times the app's volume, and 0 when muted."""
+        value = self.raw_peak()
         if value > 0.0:
             try:
                 vol = self._volume_iface()
-                if vol.GetMute() or vol.GetMasterVolume() <= 0.001:
+                if vol.GetMute():
                     return 0.0
+                value *= max(0.0, min(1.0, float(vol.GetMasterVolume())))
             except Exception:
                 pass
         return value

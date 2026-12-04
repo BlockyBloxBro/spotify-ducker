@@ -260,3 +260,26 @@ def test_thirty_per_second_short_sounds_still_ignored():
     chrome.level = 0.5
     run30(eng, clock, 0.7)      # longer than the filter
     assert eng.state == ENGAGED
+
+
+class VolumeAwareSession(FakeSession):
+    """Like Windows: peak() is after the app's volume, raw_peak() before it."""
+
+    def raw_peak(self):
+        return self.level
+
+    def peak(self):
+        return self.level * self.volume
+
+
+def test_lowered_music_still_counts_as_playing_and_meter_follows_volume():
+    eng, clock, _, chrome, _ = make(mode=FADE, duck_level=1)
+    spotify = VolumeAwareSession("Spotify", peak=0.5, volume=1.0)
+    eng.backend.sessions[0] = spotify
+    run(eng, clock, 1)
+    chrome.level = 0.5
+    run(eng, clock, 2)
+    assert eng.state == ENGAGED and spotify.volume <= 0.02
+    row = [r for r in eng.snapshot if r.name == "Spotify"][0]
+    assert row.peak < 0.02                      # the meter shows how quiet it now is
+    assert "Spotify" in [n for n, t in eng._heard.items() if clock.t - t < 0.5]  # still "playing"

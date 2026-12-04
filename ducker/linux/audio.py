@@ -33,6 +33,17 @@ class Session:
             return 0.0 if self.corked else 1.0
         return self._b.read_peak(self.index)
 
+    def raw_peak(self) -> float:
+        """Loudness before this stream's own volume. PulseAudio's meter already includes the
+        volume (on a cubic scale), so undo that; the engine uses this to tell whether a music
+        player is still playing while we have lowered it."""
+        value = self.peak()
+        if self._b.strict or value <= 0.0:
+            return value
+        v = self.get_volume()
+        gain = (v ** 3) if v else 0.0
+        return min(1.0, value / gain) if gain > 1e-4 else value
+
     def get_volume(self):
         try:
             si = self._b.pulse.sink_input_info(self.index)
