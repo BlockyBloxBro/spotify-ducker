@@ -83,7 +83,10 @@ def open_path(path: str) -> None:
         log.write(f"Couldn't open {path}: {exc!r}")
 
 
-def play_wav_bytes(data: bytes) -> None:
+PLAYER_TIMEOUT_S = 15.0   # the test tone is at most 10 s; a player that hangs is stopped
+
+
+def play_wav_bytes(data: bytes, timeout_s: float = PLAYER_TIMEOUT_S) -> None:
     """Plays through the normal desktop sound server, like any app's sound."""
     fd, path = tempfile.mkstemp(suffix=".wav", prefix="spotify-ducker-test-")
     try:
@@ -91,7 +94,10 @@ def play_wav_bytes(data: bytes) -> None:
             f.write(data)
         for player in ("pw-play", "paplay", "aplay"):
             if shutil.which(player):
-                subprocess.run([player, path], check=False)
+                try:
+                    subprocess.run([player, path], check=False, timeout=timeout_s)   # kills it on timeout
+                except subprocess.TimeoutExpired:
+                    log.write(f"{player} got stuck playing the test sound; stopped it.")
                 return
         log.write("No sound player (pw-play, paplay or aplay) was found for the test sound.")
     finally:

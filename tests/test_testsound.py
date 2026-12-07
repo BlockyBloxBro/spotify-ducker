@@ -6,6 +6,8 @@ import sys
 import time
 import wave
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ducker import testsound
@@ -62,7 +64,7 @@ def test_child_process_plays_and_exits_without_loading_the_ui(tmp_path):
     out = tmp_path / "played.wav"
     script = (
         "import sys, ducker.osal as o\n"
-        f"o.play_wav_bytes = lambda data: open({str(out)!r}, 'wb').write(data)\n"
+        f"o.play_wav_bytes = lambda data, **kw: open({str(out)!r}, 'wb').write(data)\n"
         "sys.argv = ['ducker', '--play-test-sound', '0.3']\n"
         "import runpy\n"
         "try:\n"
@@ -77,3 +79,27 @@ def test_child_process_plays_and_exits_without_loading_the_ui(tmp_path):
     assert r.returncode == 0, r.stderr
     with wave.open(str(out)) as w:
         assert w.getnframes() == int(testsound.RATE * 0.3)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="process groups and /proc are Linux")
+def test_stuck_copy_is_stopped_with_the_player_it_started(tmp_path):
+    """A stuck copy and the player it started are stopped together; nothing is left running."""
+    marker = tmp_path / "grandchild.pid"
+    stuck = [sys.executable, "-c",
+             "import subprocess, sys, time\n"
+             "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+             f"open({str(marker)!r}, 'w').write(str(p.pid))\n"
+             "time.sleep(60)\n"]
+    assert testsound.play(command=stuck, timeout_s=1.0) is True
+    assert wait_idle(timeout=8)
+    pid = int(marker.read_text())
+    time.sleep(0.2)
+    assert not _running(pid)   # the "player" is gone too
+
+
+def _running(pid: int) -> bool:
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] not in ("Z", "X")   # a zombie isn't running
+    except FileNotFoundError:
+        return False
