@@ -4,6 +4,11 @@ Each download has a `.sha256` fingerprint next to it.
 
 Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
 
+What's new in 0.5.1:
+- Updates are now signed for one specific file and version, so an older signed download can't be passed off as a newer release.
+- Quitting always closes the app, even if your music player stopped answering. Before, the app could keep running in the background, so it wouldn't start again and updates couldn't finish.
+- Linux: a stuck test sound now stops its sound player and deletes its temporary file.
+
 What's new in 0.5.0 (security update):
 - Fixed: pressing **Play test sound** with no music playing could freeze the whole app. The test sound now plays from a small separate copy of the app that closes when it's done, so the app never waits on it.
 - Play/pause calls to your music player run in the background, so a player that stops answering can't stall the app or leave your music stuck lowered or paused.
