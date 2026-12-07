@@ -16,6 +16,8 @@ from datetime import time as dtime
 
 APP_NAME = "SpotifyDucker"
 
+MAX_VOLUME = 1.53    # Linux mixers go up to about 153%; Windows stops at 1.0
+
 # What to do to the music when some other app makes sound.
 DEFAULT = "default"   # use the main setting (fade or pause)
 FADE = "fade"
@@ -119,6 +121,9 @@ class Settings:
 
     # Music volumes before a duck, so they can be put back after a crash.
     pending_restore: dict = field(default_factory=dict)
+    # Players that closed (or whose headphones were unplugged) while lowered: the system remembers them
+    # too quiet, so they get their volume back when they return. {"device", "player", "original", "lowered"}
+    owed_volumes: list = field(default_factory=list)
 
     # ---- helpers -------------------------------------------------------
     def clamp(self) -> Settings:
@@ -176,8 +181,11 @@ class Settings:
             self.quiet_end = "07:00"
         if self.ui_style not in ("modern", "classic"):
             self.ui_style = "modern"
-        self.pending_restore = {str(k): v for k, v in self.pending_restore.items()
-                                if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0}
+        self.pending_restore = {str(k): v for k, v in self.pending_restore.items() if _is_volume(v)}
+        self.owed_volumes = [
+            r for r in self.owed_volumes
+            if isinstance(r, dict) and isinstance(r.get("device"), str) and isinstance(r.get("player"), str)
+            and _is_volume(r.get("original")) and _is_volume(r.get("lowered"))][-20:]
         return self
 
     def rule_for(self, app: str) -> AppRule | None:
@@ -208,7 +216,9 @@ class Settings:
             return None
         try:
             until = datetime.fromisoformat(self.snooze_until)
-        except ValueError:
+            if until.tzinfo is not None:   # from a hand-edited or imported file: ours has no time zone
+                until = until.astimezone().replace(tzinfo=None)
+        except (ValueError, OverflowError, OSError):
             return None
         return until if until > now else None
 
@@ -246,6 +256,10 @@ def _num(v, default, lo, hi, kind=int):
     return kind(min(hi, max(lo, x)))
 
 
+def _is_volume(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= MAX_VOLUME
+
+
 def _clean_names(names) -> list:
     out, seen = [], set()
     for n in names or []:
@@ -254,6 +268,10 @@ def _clean_names(names) -> list:
             seen.add(n.lower())
             out.append(n)
     return out
+
+
+# Notes the engine keeps in the settings file. Windows and imports never overwrite them.
+ENGINE_FIELDS = ("pending_restore", "owed_volumes")
 
 
 class SettingsStore:
@@ -289,8 +307,24 @@ class SettingsStore:
         new.clamp()
         with self._lock:
             # Never let the settings window wipe out crash-recovery data the engine wrote.
-            new.pending_restore = dict(self.current.pending_restore)
+            for name in ENGINE_FIELDS:
+                setattr(new, name, copy.deepcopy(getattr(self.current, name)))
             self.current = new
+            self._save_locked()
+
+    def save_changes(self, new: Settings, base: Settings, always=()) -> None:
+        """Save only what a window changed. `base` is the copy it started from; anything it didn't touch
+        keeps its current value, so a change made meanwhile (tray menu, hotkey, Quick levels) isn't undone.
+        Fields named in `always` are saved even if they look unchanged."""
+        new.clamp()
+        with self._lock:
+            s = copy.deepcopy(self.current)
+            for f in fields(Settings):
+                if f.name in ENGINE_FIELDS:
+                    continue
+                if f.name in always or getattr(new, f.name) != getattr(base, f.name):
+                    setattr(s, f.name, copy.deepcopy(getattr(new, f.name)))
+            self.current = s.clamp()
             self._save_locked()
 
     def update(self, fn) -> None:

@@ -6,6 +6,7 @@ This file has no Windows code in it, so it can be tested with fake audio session
 A "session" (from audio.py) must provide:
     key, name, exe_path, is_system, peak(), get_volume(), set_volume(v)
     (optional) raw_peak(): loudness before the app's own volume, if the system reports that
+    (optional) device: which output device it plays on, if the system keeps a volume per device
 A "media" object must provide:
     pause(player_name) -> bool, play(player_name) -> bool
     (optional) status(player_name) -> "playing" / "paused" / None
@@ -47,6 +48,12 @@ class _MediaCall:
 
 
 @dataclass
+class _Owed:
+    original: float           # the player's own volume
+    lowered: float            # what we had turned it down to when its session went away
+
+
+@dataclass
 class SnapshotRow:
     name: str
     peak: float
@@ -64,6 +71,7 @@ class Engine:
     RECOVERY_WINDOW_S = 60
     MEDIA_TIMEOUT_S = 3.5  # stop waiting for a play/pause answer after this
     MEDIA_LATE_S = 60      # stop watching for a late answer after this
+    SAME_VOLUME = 0.02     # volumes this close count as the same
 
     def __init__(
         self,
@@ -99,6 +107,11 @@ class Engine:
         self._originals: dict[str, float] = {}  # session key -> volume before ducking
         self._last_set: dict[str, float] = {}
         self._released: set[str] = set()        # sessions the user changed by hand
+        self._owner: dict[str, tuple[str, str]] = {}   # session key -> (output device, player name)
+        self._lost: set[str] = set()            # lowered players whose session went away; may come back
+        # Players that went away while lowered, so the system remembers them too quiet.
+        self._owed: dict[tuple[str, str], _Owed] = {
+            (r["device"], r["player"]): _Owed(r["original"], r["lowered"]) for r in store.current.owed_volumes}
         self._factor = 1.0
         self._target = 1.0
         self._fade: tuple | None = None      # (from, to, t0, duration)
@@ -140,6 +153,8 @@ class Engine:
         if now - self._last_refresh >= self.REFRESH_S:
             self._sessions = self.backend.list_sessions()
             self._last_refresh = now
+            self._note_lost_sessions()
+            self._settle_owed()
             for n in [n for n, t in self._heard.items() if now - t > 60]:
                 del self._heard[n]
         if now - self._last_eval >= self.EVAL_S - 0.005:
@@ -333,8 +348,10 @@ class Engine:
         self._poll_media(now)
 
         if not self.is_on(s):
-            if self.state in (ENGAGED, OVERRIDE):
+            if self.state == ENGAGED:
                 self._release(now, s)
+            elif self.state == OVERRIDE:
+                self._end_override()
             self.state = OFF
             self._set_status(s)
             return
@@ -355,9 +372,12 @@ class Engine:
             else:
                 if want_pause:
                     self._upgrade_to_pause(now, s)
+                elif self._paused and want_level is not None:
+                    self._downgrade_to_lower(now)
                 if self._ducked and want_level is not None and abs(want_level - self._target) > 1e-6:
                     self._start_fade(now, want_level, s.fade_out_ms if want_level < self._target else s.fade_in_ms)
-                if not self._paused and not self._originals and not self._pending_pauses():
+                if (not self._paused and not self._originals and not self._pending_pauses()
+                        and not (self._lost & self._ducked)):   # a closed player isn't you taking over
                     self._ducked.clear()
                     self._fade = None
                     self._save_pending()
@@ -365,6 +385,7 @@ class Engine:
                     log.write("You took over the music; waiting for the other audio to stop.")
         elif self.state == OVERRIDE:
             if not qualified:
+                self._end_override()
                 self.state = IDLE
 
         self._set_status(s)
@@ -403,6 +424,8 @@ class Engine:
     def _duck(self, names, now) -> None:
         s = self.store.current
         level = self._want_level if self._want_level is not None else s.duck_level / 100.0
+        if not self._ducked:        # nothing is lowered yet, so fade down from full volume
+            self._factor, self._fade = 1.0, None
         self._ducked.update(names)
         self._capture_originals()
         self._save_pending()
@@ -413,10 +436,28 @@ class Engine:
         for n in list(self._ducked):
             if n in self._tried_pause:
                 continue
-            self._tried_pause.add(n)
             if now - self._heard.get(n, -1e9) > self.MUSIC_HOLD_S:
                 continue
+            self._tried_pause.add(n)
             self._media("pause", n, "upgrade", now)
+
+    def _downgrade_to_lower(self, now) -> None:
+        """Whatever paused the music (say a call) has stopped, but something that only lowers it (say a
+        game) is still going: bring the music back, lowered."""
+        names = list(self._paused)
+        self._paused.clear()
+        self._tried_pause.difference_update(names)   # another call may pause it again
+        if not self._ducked:                         # already low when it starts again, not a fade from full
+            self._factor = self._target = self._want_level if self._want_level is not None else 1.0
+            self._fade = None
+        self._ducked.update(names)
+        self._capture_originals()
+        captured = {name for _, name in self._owner.values()}
+        self._lost.update(n for n in names if n not in captured)   # no session until it plays again
+        self._apply_fade(now)                        # turn it down before pressing play
+        self._save_pending()
+        for n in names:
+            self._media("play", n, "downgrade", now)
 
     def _release(self, now, s) -> None:
         for n in list(self._paused):
@@ -426,6 +467,16 @@ class Engine:
         if self._ducked:
             self._start_fade(now, 1.0, s.fade_in_ms)
             log.write("Other audio stopped; bringing the music back up.")
+
+    def _end_override(self) -> None:
+        """You took over the music, and that sound is done: start clean, so the next one is handled."""
+        self._released.clear()
+        self._originals.clear()
+        self._last_set.clear()
+        self._owner.clear()
+        self._lost.clear()
+        self._fade = None
+        self._factor = self._target = 1.0
 
     # ------------------------------------------------- media (play/pause)
     def _media(self, kind: str, player: str, ctx: str, now: float) -> None:
@@ -489,7 +540,7 @@ class Engine:
             if result == "playing" and n in self._paused and call.t0 - self._paused[n] > 0.5:
                 self._user_resumed(n)
         elif call.kind == "play":
-            if call.ctx == "release":
+            if call.ctx in ("release", "downgrade"):
                 log.write(f"Resumed {n}." if result else f"Couldn't resume {n}.")
         elif not result:
             self._pause_failed(call, now)
@@ -503,9 +554,11 @@ class Engine:
                 for sess in self._player_sessions(n):
                     orig = self._originals.pop(sess.key, None)
                     self._last_set.pop(sess.key, None)
+                    self._owner.pop(sess.key, None)
                     if orig is not None:
                         sess.set_volume(orig)
                 self._ducked.discard(n)
+                self._lost.discard(n)
                 self._save_pending()
                 log.write(f"Paused {n} (a call or other pause-app started).")
             else:
@@ -530,7 +583,33 @@ class Engine:
             if sess.name in self._ducked and sess.key not in self._originals and sess.key not in self._released:
                 v = sess.get_volume()
                 if v is not None:
-                    self._originals[sess.key] = v
+                    self._remember_original(sess, v)
+
+    @staticmethod
+    def _owner_of(sess) -> tuple[str, str]:
+        return getattr(sess, "device", ""), sess.name
+
+    def _remember_original(self, sess, v: float) -> None:
+        """Note the volume to go back to. Normally that's the volume it has now. But the system remembers
+        an app's volume, so a session that comes back at the level WE set goes back to its real volume
+        instead (otherwise it would be lowered again and again)."""
+        owner = self._owner_of(sess)
+        owed = self._owed.pop(owner, None)
+        known = [owed] if owed is not None else []
+        known += [o for (_, name), o in self._owed.items() if name == sess.name]   # moved from another device
+        known += [_Owed(self._originals[k], self._last_set[k]) for k, (_, name) in self._owner.items()
+                  if name == sess.name and k in self._originals and k in self._last_set]
+        original = v
+        for o in known:
+            if o.original - o.lowered > 0.01 and abs(v - o.lowered) <= self.SAME_VOLUME:
+                original = o.original
+                self._last_set[sess.key] = v
+                break
+        self._originals[sess.key] = original
+        self._owner[sess.key] = owner
+        self._lost.discard(sess.name)
+        if owed is not None:
+            self._save_owed()
 
     def _apply_fade(self, now) -> None:
         if self._fade is not None:
@@ -550,33 +629,88 @@ class Engine:
             if v is None:
                 continue
             if sess.key not in self._originals:
-                self._originals[sess.key] = v
+                self._remember_original(sess, v)
             last = self._last_set.get(sess.key)
-            if last is not None and abs(v - last) > 0.02:
+            if last is not None and abs(v - last) > self.SAME_VOLUME:
                 log.write(f"You changed {sess.name}'s volume; leaving it where you put it.")
                 self._released.add(sess.key)
                 self._originals.pop(sess.key, None)
                 self._last_set.pop(sess.key, None)
+                self._owner.pop(sess.key, None)
                 continue
             want = self._originals[sess.key] * self._factor
             if last is None or abs(want - last) > 0.0005:
                 if sess.set_volume(want):
-                    self._last_set[sess.key] = want
+                    got = sess.get_volume()   # the system may have rounded or capped it; that's not you
+                    self._last_set[sess.key] = want if got is None else got
 
         if self._fade is None and self._factor >= 0.9999 and self.state != ENGAGED:
             self._finish_restore()
 
     def _finish_restore(self) -> None:
-        for sess in self._sessions:
-            orig = self._originals.get(sess.key)
-            if orig is not None:
-                sess.set_volume(orig)
+        live = {x.key: x for x in self._sessions}
+        owed_before = dict(self._owed)
+        for key, orig in list(self._originals.items()):
+            sess = live.get(key)
+            if sess is None or not sess.set_volume(orig):
+                self._owe(key)       # it just went away: put it back when it returns
         self._ducked.clear()
         self._originals.clear()
         self._last_set.clear()
         self._released.clear()
+        self._owner.clear()
+        self._lost.clear()
         self._factor = self._target = 1.0
         self._save_pending()
+        if self._owed != owed_before:
+            self._save_owed()
+
+    # --------------------------------------- players that went away lowered
+    def _note_lost_sessions(self) -> None:
+        """A music player closed, or its headphones were unplugged, while we had it lowered. The system
+        remembers an app's volume, so it would come back quiet. Remember what we owe it."""
+        live = {x.key for x in self._sessions}
+        lost = [k for k in self._originals if k not in live]
+        for key in lost:
+            name = self._owner.get(key, ("", ""))[1]
+            if name in self._ducked:
+                self._lost.add(name)
+            self._owe(key)
+        if lost:
+            self._save_pending()
+            self._save_owed()
+
+    def _owe(self, key: str) -> None:
+        original, lowered = self._originals.pop(key), self._last_set.pop(key, None)
+        owner = self._owner.pop(key, None)
+        if owner is not None and lowered is not None and original - lowered > 0.01:
+            self._owed[owner] = _Owed(original, lowered)
+
+    def _settle_owed(self) -> None:
+        """A player we owe is back. If it's still at the level we left it, give it its volume back; if
+        not, someone has already changed it, so leave it alone. (While it should be lowered,
+        _remember_original handles it instead.)"""
+        settled = False
+        for sess in self._sessions if self._owed else ():
+            owed = self._owed.get(self._owner_of(sess))
+            if owed is None or sess.name in self._ducked:
+                continue
+            v = sess.get_volume()
+            if v is None:
+                continue
+            if abs(v - owed.lowered) <= self.SAME_VOLUME:
+                if not sess.set_volume(owed.original):
+                    continue
+                log.write(f"{sess.name} is back; put its volume back to {round(owed.original * 100)}%.")
+            del self._owed[self._owner_of(sess)]
+            settled = True
+        if settled:
+            self._save_owed()
+
+    def _save_owed(self) -> None:
+        rows = [{"device": device, "player": name, "original": round(o.original, 4), "lowered": round(o.lowered, 4)}
+                for (device, name), o in self._owed.items()]
+        self.store.update(lambda st: setattr(st, "owed_volumes", rows))
 
     # ---------------------------------------------------- crash recovery
     def _save_pending(self) -> None:
@@ -646,6 +780,8 @@ class Engine:
     def shutdown(self) -> None:
         """Put everything back right away (used when quitting)."""
         try:
+            if self._ducked:   # instant, so before the play calls below, which can take seconds
+                self._finish_restore()
             for call in self._inflight:   # a pause that is still on its way: wait briefly, then undo it
                 if call.kind == "pause":
                     try:
@@ -657,7 +793,5 @@ class Engine:
             for n in list(self._paused):
                 self.media.play(n)
             self._paused.clear()
-            if self._ducked:
-                self._finish_restore()
         except Exception as exc:
             log.write(f"Shutdown restore failed: {exc!r}")

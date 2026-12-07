@@ -18,9 +18,11 @@ import pulsectl
 from pulsectl import _pulsectl as c
 
 from .. import log
+from ..settings import MAX_VOLUME
 
 PEAK_RATE = 25
 METER_ID = "io.github.blockybloxbro.SpotifyDucker.meter"   # marks our own meter streams
+RECONNECT_S = 5.0        # how often to try again after the sound server goes away
 VOLUME_CACHE_S = 0.015   # one PulseAudio volume read per stream per check, not two or three
 
 
@@ -65,7 +67,7 @@ class Session:
 
     def set_volume(self, v: float) -> bool:
         try:
-            v = max(0.0, min(1.0, float(v)))
+            v = max(0.0, min(MAX_VOLUME, float(v)))   # streams may be set above 100%
             si = self._b.pulse.sink_input_info(self.index)
             self._b.pulse.volume_set_all_chans(si, v)
             self._vol, self._vol_at = v, time.monotonic()
@@ -83,6 +85,8 @@ class AudioBackend:
         self._streams: dict[int, object] = {}   # sink input index -> pa_stream (peak meter)
         self._peaks: dict[int, float] = {}
         self._callbacks = {}                     # keep ctypes callbacks alive
+        self._down = False                       # the sound server went away; trying to reconnect
+        self._retry_at = 0.0
         # The peak meter needs two private pulsectl internals (pinned in requirements.txt). If a
         # pulsectl upgrade removes them, fall back to Strict mode (stream state only) instead of crashing.
         self._meters_ok = hasattr(self.pulse, "_ctx") and hasattr(self.pulse, "_pulse_poll")
@@ -161,8 +165,14 @@ class AudioBackend:
         try:
             inputs = self.pulse.sink_input_list()
         except Exception as exc:
-            log.write(f"Couldn't read PulseAudio streams: {exc!r}")
+            if not self._down:       # say it once, not every second
+                self._down = True
+                log.write(f"Couldn't read PulseAudio streams, reconnecting: {exc!r}")
+            self._reconnect()
             return out
+        if self._down:
+            self._down = False
+            log.write("Connected to the sound server again.")
         live = set()
         for si in inputs:
             p = si.proplist
@@ -183,6 +193,25 @@ class AudioBackend:
         for idx in [i for i in self._streams if i not in live or self.strict]:
             self._close_meter(idx)
         return out
+
+    def _reconnect(self) -> None:
+        """PulseAudio or PipeWire restarted: a pulsectl connection doesn't come back by itself, so open a
+        new one. The streams are read on the next refresh."""
+        now = time.monotonic()
+        if now < self._retry_at:
+            return
+        self._retry_at = now + RECONNECT_S
+        try:
+            new = pulsectl.Pulse("spotify-ducker")
+        except Exception:            # still down; list_sessions already logged it
+            return
+        for idx in list(self._streams):   # they belong to the old connection
+            self._close_meter(idx)
+        old, self.pulse = self.pulse, new
+        try:
+            old.close()
+        except Exception as exc:
+            log.write(f"Closing the old sound server connection failed: {exc!r}")
 
     def close(self) -> None:
         for idx in list(self._streams):

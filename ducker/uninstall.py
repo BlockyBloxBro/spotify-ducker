@@ -99,6 +99,20 @@ def remove_user_data(set_startup=None, include_cache: bool = True) -> list[str]:
     return failed
 
 
+def finished_message(failed: list[str], folder: str | None, later: bool) -> str:
+    """What to tell the user. `later` means the program files go once the message is closed (Windows)."""
+    if failed:
+        text = ("Spotify Ducker has been removed, except for these, which you can delete yourself:\n\n"
+                + "\n".join(failed))
+    else:
+        text = "Spotify Ducker has been removed from this PC, including its settings."
+    if later:
+        text += "\n\nThe program files will disappear a moment after this message closes."
+    elif folder is None:
+        text += "\n\nYou ran it from source code, so that folder was left as it is."
+    return text
+
+
 def remove_program_files(folder: str) -> list[str]:
     """Delete the app's own files. On Linux a running program can delete itself, so this happens now.
     On Windows the .exe is locked while it runs, so a small hidden PowerShell helper waits for this

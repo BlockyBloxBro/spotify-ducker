@@ -52,9 +52,10 @@ def exe_path_for_pid(pid: int) -> str:
 
 
 class Session:
-    def __init__(self, key, name, exe_path, is_system, ctl2, pid=0):
+    def __init__(self, key, name, exe_path, is_system, ctl2, pid=0, device=""):
         self.key, self.name, self.exe_path, self.is_system = key, name, exe_path, is_system
         self.pid = pid
+        self.device = device   # Windows remembers an app's volume separately for each output device
         self._ctl = ctl2
         self._meter = None
         self._vol = None
@@ -205,7 +206,7 @@ class AudioBackend:
                         inst = ctl2.GetSessionInstanceIdentifier()
                     except Exception:
                         inst = str(pid)
-                    out.append(Session(f"{dev_id}|{inst}", name, path, system, ctl2, pid))
+                    out.append(Session(f"{dev_id}|{inst}", name, path, system, ctl2, pid, str(dev_id)))
             except Exception as exc:
                 failed = True
                 log.write(f"Reading an output device failed (will re-scan): {exc!r}")
