@@ -4,7 +4,7 @@ Each download has a `.sha256` fingerprint next to it.
 
 Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
 
-What's new (not released yet):
+What's new in 0.6.0:
 - **Uninstall** button (Settings > Options): puts your music back, then removes the app, its settings, its activity log, its update cache and its Start with Windows entry, so a fresh download starts with the first-run setup again. No admin rights needed.
 - **Reset to first-run** button next to it: keeps the app but puts every setting back to default and opens the first-run setup again.
 
