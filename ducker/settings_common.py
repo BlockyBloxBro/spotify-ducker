@@ -140,6 +140,38 @@ class SettingsActions:
         except Exception as exc:
             log.write(f"Couldn't open the settings folder: {exc!r}")
 
+    # ------------------------------------------------- reset / uninstall
+    def _reset_first_run(self):
+        req = getattr(self, "request_reset", None)
+        if req is None:
+            return
+        if messagebox.askyesno(
+                "Reset to first-run",
+                "Put every setting back to how it was on the first day, clear the activity log, and turn "
+                "off starting at sign-in?\n\nThe first-run setup will open again. Your music is left as it "
+                "is. This can't be undone (use Export first if you want a copy).",
+                icon="warning", default="no", parent=self.win):
+            req()
+
+    def _uninstall(self):
+        req = getattr(self, "request_uninstall", None)
+        if req is None:
+            return
+        from .uninstall import program_folder
+        folder = program_folder()
+        what = ("your settings, the activity log, update downloads it kept, and the start-at-sign-in "
+                "entry")
+        if folder:
+            what += f", and the app itself (the program files in {folder})"
+        if not messagebox.askyesno(
+                "Uninstall Spotify Ducker",
+                f"This puts your music back to its normal volume, closes the app, and removes {what}."
+                "\n\nFiles you saved yourself, like exported settings, are kept. This can't be undone."
+                "\n\nUninstall now?",
+                icon="warning", default="no", parent=self.win):
+            return
+        req()
+
     # ------------------------------------------------------------- test
     def _test(self):
         if self.play_test is None:

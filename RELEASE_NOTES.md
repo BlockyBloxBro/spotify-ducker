@@ -4,6 +4,10 @@ Each download has a `.sha256` fingerprint next to it.
 
 Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
 
+What's new (not released yet):
+- **Uninstall** button (Settings > Options): puts your music back, then removes the app, its settings, its activity log, its update cache and its Start with Windows entry, so a fresh download starts with the first-run setup again. No admin rights needed.
+- **Reset to first-run** button next to it: keeps the app but puts every setting back to default and opens the first-run setup again.
+
 What's new in 0.5.1:
 - Updates are now signed for one specific file and version, so an older signed download can't be passed off as a newer release.
 - Quitting always closes the app, even if your music player stopped answering. Before, the app could keep running in the background, so it wouldn't start again and updates couldn't finish.

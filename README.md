@@ -68,7 +68,7 @@ The menu has **On** (also the hotkey, Ctrl+Alt+M by default), **Quick levels** (
 - **Playing now:** a live list of every app with sound open, its loudness right now (bar and percentage), and how the app treats it. Apps muted in the volume mixer count as silent. Select one to make a rule, add it to Games, or mark it as a music player.
 - **Schedule:** quiet hours (for example 22:00 to 07:00) and snooze buttons.
 - **Activity:** a short history of what the app did and why ("Paused Spotify for ms-teams"), to help fix rules that misfire. It stays on your PC and is capped at about 256 KB.
-- **Options:** the on/off hotkey, Start with Windows, the list of music players (Spotify, Apple Music, iTunes and YouTube Music desktop by default), **Export / Import** settings to move them to another PC, and **Check for updates**.
+- **Options:** the on/off hotkey, Start with Windows, the list of music players (Spotify, Apple Music, iTunes and YouTube Music desktop by default), **Export / Import** settings to move them to another PC, **Check for updates**, **Reset to first-run** and **Uninstall** (see below).
 
 **Good to know**
 
@@ -94,7 +94,11 @@ The app is built to touch as little as possible:
 - **Registry:** only if you turn on **Start with Windows**, one value under your own `HKCU\...\CurrentVersion\Run` key. Turning it off removes the value.
 - **On Linux:** it asks PulseAudio or PipeWire for the list of app streams and a peak-level number for each (the same meter your sound settings show; no audio is received or saved, and Strict mode turns even this off). It sets your music players' stream volume, pauses and resumes through MPRIS, keeps its files in `~/.config/SpotifyDucker`, and stages updates in `~/.cache/SpotifyDucker/staging`. It runs as your normal user and needs no extra permissions.
 
-To remove the app, quit it, untick Start with Windows first if you turned it on, then delete the .exe and the `%APPDATA%\SpotifyDucker` folder.
+**To remove the app**, open Settings > Options > **Uninstall...**. After you confirm, it puts your music back to normal, closes, and removes its settings and log (`%APPDATA%\SpotifyDucker`), its update cache (`%LOCALAPPDATA%\SpotifyDucker`), the Start with Windows entry, and its own program files (`SpotifyDucker.exe` and `_internal`; the `SpotifyDucker` folder too once it's empty). On Windows the program files are deleted by a small hidden PowerShell helper a moment after the app closes, because a running .exe can't delete itself. It needs no admin rights, and it never touches anything else, such as exported settings or downloaded zips. On Linux the same button removes `~/.config/SpotifyDucker`, `~/.cache/SpotifyDucker`, the autostart file and the program files.
+
+To keep the app but start fresh, use **Reset to first-run...** next to it: every setting goes back to its default, the activity log is cleared, Start with Windows is turned off, and the first-run setup opens again.
+
+Deleting only the app folder leaves your settings behind, so a fresh copy would pick them up again. Use Uninstall (or Reset) instead.
 
 ## Publishing a new version (GitHub)
 

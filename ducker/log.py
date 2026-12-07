@@ -7,6 +7,13 @@ from .settings import app_folder
 
 _lock = threading.Lock()
 MAX_BYTES = 256 * 1024
+_disabled = False
+
+
+def disable() -> None:
+    """Stop writing (used while uninstalling, so the log folder isn't created again)."""
+    global _disabled
+    _disabled = True
 
 
 def path() -> str:
@@ -14,6 +21,8 @@ def path() -> str:
 
 
 def write(message: str) -> None:
+    if _disabled:
+        return
     try:
         with _lock:
             os.makedirs(app_folder(), exist_ok=True)
