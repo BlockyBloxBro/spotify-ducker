@@ -4,6 +4,10 @@ Each download has a `.sha256` fingerprint next to it.
 
 Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
 
+What's new in 0.4.4:
+- Fixed: pressing **Play test sound** with no music playing could freeze the whole app. The test sound now plays from a small separate copy of the app that closes when it's done, so the app never waits on it.
+- Security hardening: play/pause calls to your music player can no longer stall the app, and updates are swapped in more safely (rolled back if anything goes wrong).
+
 What's new in 0.4.3:
 - Really checks 30 times a second on Windows (it was about 21, because Windows rounded each short wait up to its 15.6 ms timer).
 - Playing now: when your music player is the only thing making sound, its meter uses your speakers' overall level, so in-app volume sliders (like Spotify's) now show. Ducking itself is unchanged.
