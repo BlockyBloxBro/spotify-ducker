@@ -198,8 +198,8 @@ class Engine:
                         f"{now - d['t0']:4.1f}s {top.name} raw={raw:.2f} app={top.peak():.2f} vol={top.get_volume() or 0:.2f}"
                         + "".join(f" shown={r.peak:.2f}" for r in self.snapshot if r.name == top.name)[:12]
                         + (f" speakers={max(outs[-8:]):.2f}" if outs else ""))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    d.setdefault("timeline", []).append(f"{now - d['t0']:4.1f}s reading failed: {exc!r}")
         for sess in self._sessions:
             fn = getattr(sess, "debug", None)
             try:

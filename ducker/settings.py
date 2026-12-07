@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import shutil
 import threading
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, time as dtime
@@ -121,30 +122,52 @@ class Settings:
 
     # ---- helpers -------------------------------------------------------
     def clamp(self) -> "Settings":
+        """Fix every field on its own. A wrong value (say "20" or null where a number belongs, from a
+        hand-edited file) only resets that one field, never the whole file."""
+        defaults = Settings()
+        for f in fields(self):
+            v, dv = getattr(self, f.name), getattr(defaults, f.name)
+            if isinstance(dv, bool):
+                ok = isinstance(v, bool)
+            elif isinstance(dv, (int, float)):
+                ok = True   # converted by _num below
+            elif dv is None:
+                ok = v is None or isinstance(v, str)
+            else:
+                ok = isinstance(v, type(dv))
+            if not ok:
+                setattr(self, f.name, dv)
         self.mode = self.mode if self.mode in (FADE, PAUSE) else FADE
-        self.duck_level = int(min(100, max(0, self.duck_level)))
-        self.games_level = int(min(100, max(0, self.games_level)))
-        self.fade_out_ms = int(min(10000, max(0, self.fade_out_ms)))
-        self.fade_in_ms = int(min(10000, max(0, self.fade_in_ms)))
-        self.restore_delay_s = float(min(120, max(0, self.restore_delay_s)))
-        self.min_sound_ms = int(min(10000, max(0, self.min_sound_ms)))
-        self.threshold_pct = float(min(50, max(0.05, self.threshold_pct)))
+        self.duck_level = _num(self.duck_level, defaults.duck_level, 0, 100)
+        self.games_level = _num(self.games_level, defaults.games_level, 0, 100)
+        self.fade_out_ms = _num(self.fade_out_ms, defaults.fade_out_ms, 0, 10000)
+        self.fade_in_ms = _num(self.fade_in_ms, defaults.fade_in_ms, 0, 10000)
+        self.restore_delay_s = _num(self.restore_delay_s, defaults.restore_delay_s, 0, 120, float)
+        self.min_sound_ms = _num(self.min_sound_ms, defaults.min_sound_ms, 0, 10000)
+        self.threshold_pct = _num(self.threshold_pct, defaults.threshold_pct, 0.05, 50, float)
         self.games_action = self.games_action if self.games_action in ACTIONS else FADE
         self.music_players = _clean_names(self.music_players)
         self.games = _clean_names(self.games)
         self.games_excluded = _clean_names(self.games_excluded)
-        self.game_folders = [f.strip() for f in self.game_folders if str(f).strip()]
+        self.game_folders = [str(f).strip() for f in self.game_folders if f is not None and str(f).strip()]
         rules = {}
         for r in self.rules:
             if isinstance(r, dict):
-                r = AppRule(**{k: v for k, v in r.items() if k in AppRule.__dataclass_fields__})
+                try:
+                    r = AppRule(**{k: v for k, v in r.items() if k in AppRule.__dataclass_fields__})
+                except TypeError:   # e.g. no "app"
+                    continue
+            if not isinstance(r, AppRule) or not isinstance(r.app, str):
+                continue
             r.app = normalize_name(r.app)
             if not r.app:
                 continue
             if r.action not in ACTIONS:
                 r.action = DEFAULT
             if r.level is not None:
-                r.level = int(min(100, max(0, r.level)))
+                r.level = _num(r.level, None, 0, 100)
+            if not isinstance(r.path, str):
+                r.path = ""
             rules[r.app.lower()] = r
         self.rules = list(rules.values())
         if parse_hhmm(self.quiet_start) is None:
@@ -153,8 +176,8 @@ class Settings:
             self.quiet_end = "07:00"
         if self.ui_style not in ("modern", "classic"):
             self.ui_style = "modern"
-        if not isinstance(self.pending_restore, dict):
-            self.pending_restore = {}
+        self.pending_restore = {str(k): v for k, v in self.pending_restore.items()
+                                if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0}
         return self
 
     def rule_for(self, app: str) -> Optional[AppRule]:
@@ -203,9 +226,24 @@ class Settings:
 
     @classmethod
     def from_dict(cls, data: dict) -> "Settings":
+        if not isinstance(data, dict):
+            raise ValueError("settings file isn't a JSON object")
         known = {f.name for f in fields(cls)}
         s = cls(**{k: v for k, v in data.items() if k in known})
         return s.clamp()
+
+
+def _num(v, default, lo, hi, kind=int):
+    """A number between lo and hi, or the default if v isn't a number at all."""
+    try:
+        if isinstance(v, bool) or v is None:
+            raise TypeError(v)
+        x = float(v)
+        if x != x:   # NaN
+            raise ValueError(v)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return kind(min(hi, max(lo, x)))
 
 
 def _clean_names(names) -> list:
@@ -232,9 +270,14 @@ class SettingsStore:
                 return Settings.from_dict(json.load(f))
         except FileNotFoundError:
             return Settings()
-        except Exception as exc:  # corrupt file: keep defaults, don't crash
+        except Exception as exc:  # unreadable file: keep a copy, use defaults, don't crash
             from . import log
-            log.write(f"Could not read settings, using defaults: {exc}")
+            bad = self.path + ".bad"
+            try:
+                shutil.copy2(self.path, bad)
+                log.write(f"Could not read settings, using defaults (your old file is saved as {bad}): {exc!r}")
+            except OSError as copy_exc:
+                log.write(f"Could not read settings, using defaults: {exc!r} (backup failed: {copy_exc!r})")
             return Settings()
 
     def copy(self) -> Settings:

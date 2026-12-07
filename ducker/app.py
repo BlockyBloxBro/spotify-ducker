@@ -110,8 +110,8 @@ class App:
         try:
             self.icon.notify("Watching for other audio again." if on else "Turned off. Your music won't be touched.",
                              "Spotify Ducker")
-        except Exception:
-            pass
+        except Exception as exc:
+            log.write(f"Couldn't show the on/off notification: {exc!r}")
 
     # ------------------------------------------------------------ engine
     def _engine_thread(self):

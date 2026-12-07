@@ -9,6 +9,25 @@ from .. import log
 
 PATH = "/org/mpris/MediaPlayer2"
 PLAYER = "org.mpris.MediaPlayer2.Player"
+MPRIS = "org.mpris.MediaPlayer2."
+
+
+def match_player(player: str, names) -> str | None:
+    """The MPRIS bus name for a player: an exact match on the first name segment wins
+    (org.mpris.MediaPlayer2.spotify for "Spotify"); a partial match is only a fallback, and
+    never for names shorter than 4 letters, which would match almost anything."""
+    squash = lambda x: x.lower().replace(" ", "").replace("-", "").replace("_", "")  # noqa: E731
+    want = squash(player)
+    tails = [(n, squash(n[len(MPRIS):].split(".")[0])) for n in names if n.startswith(MPRIS)]
+    for n, tail in tails:
+        if tail == want:
+            return n
+    if len(want) < 4:
+        return None
+    for n, tail in tails:
+        if len(tail) >= 4 and (want in tail or tail in want):
+            return n
+    return None
 
 
 class MediaControl:
@@ -39,13 +58,7 @@ class MediaControl:
         bus = DBusAddress("/org/freedesktop/DBus", bus_name="org.freedesktop.DBus",
                           interface="org.freedesktop.DBus")
         names = self._call(new_method_call(bus, "ListNames"))[0]
-        want = player.lower().replace(" ", "").replace("-", "")
-        for n in names:
-            if n.startswith("org.mpris.MediaPlayer2."):
-                tail = n[len("org.mpris.MediaPlayer2."):].split(".")[0].lower().replace("-", "")
-                if want in tail or tail in want:
-                    return n
-        return None
+        return match_player(player, names)
 
     def _status(self, name):
         from jeepney import DBusAddress, new_method_call
@@ -82,6 +95,7 @@ class MediaControl:
             try:
                 name = self._find(player)
                 return self._status(name) if name else None
-            except Exception:
+            except Exception as exc:
+                log.write(f"Media status check for {player} failed: {exc!r}")
                 self._conn = None
                 return None

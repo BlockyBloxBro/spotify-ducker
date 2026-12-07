@@ -671,8 +671,8 @@ class SettingsWindow(SettingsActions):
         try:
             from .osal import open_path
             open_path(self._log.path())
-        except Exception:
-            pass
+        except Exception as exc:
+            self._log.write(f"Couldn't open the activity log: {exc!r}")
 
     # --------------------------------------------------------------- save
     def save(self):

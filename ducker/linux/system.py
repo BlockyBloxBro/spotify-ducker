@@ -18,10 +18,26 @@ AUTOSTART = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser
 _lock_file = None
 
 
+def _lock_dir() -> str:
+    """A folder only this user can write to: $XDG_RUNTIME_DIR, else ~/.cache/SpotifyDucker
+    (never the shared /tmp, where another user could own or plant the file)."""
+    run_dir = os.environ.get("XDG_RUNTIME_DIR")
+    if run_dir and os.path.isdir(run_dir):
+        return run_dir
+    d = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "SpotifyDucker")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
 def already_running() -> bool:
     global _lock_file
-    run_dir = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
-    _lock_file = open(os.path.join(run_dir, "spotify-ducker.lock"), "w")
+    try:
+        fd = os.open(os.path.join(_lock_dir(), "spotify-ducker.lock"),
+                     os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except OSError as exc:
+        log.write(f"Couldn't create the single-instance lock, starting anyway: {exc!r}")
+        return False
+    _lock_file = os.fdopen(fd, "r+")
     try:
         fcntl.flock(_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return False
@@ -29,10 +45,17 @@ def already_running() -> bool:
         return True
 
 
+def _desktop_quote(arg: str) -> str:
+    """Quote one Exec= argument as the Desktop Entry spec asks: inside double quotes, escape
+    " ` $ and \\; then escape every backslash again because the value itself is a string."""
+    quoted = '"' + "".join("\\" + c if c in '"`$\\' else c for c in arg) + '"'
+    return quoted.replace("\\", "\\\\").replace("%", "%%")
+
+
 def _launch_command() -> str:
     if getattr(sys, "frozen", False):
-        return f'"{sys.executable}"'
-    return f'"{sys.executable}" -m ducker'
+        return _desktop_quote(sys.executable)
+    return f"{_desktop_quote(sys.executable)} -m ducker"
 
 
 def get_start_with_windows() -> bool:   # same name as on Windows: "start at login"

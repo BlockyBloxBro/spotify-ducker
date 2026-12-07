@@ -9,6 +9,7 @@ import os
 import threading
 from tkinter import filedialog, messagebox
 
+from . import log
 from .settings import Settings, normalize_name
 
 MODERN, CLASSIC = "modern", "classic"
@@ -136,8 +137,8 @@ class SettingsActions:
             os.makedirs(app_folder(), exist_ok=True)
             from .osal import open_path
             open_path(app_folder())
-        except Exception:
-            pass
+        except Exception as exc:
+            log.write(f"Couldn't open the settings folder: {exc!r}")
 
     # ------------------------------------------------------------- test
     def _test(self):
@@ -169,8 +170,8 @@ class SettingsActions:
             try:
                 self.win.clipboard_clear()
                 self.win.clipboard_append(text)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.write(f"Couldn't copy debug info to the clipboard: {exc!r}")
             on_status("Debug info copied. Paste it into the chat.")
             self._show_text("Debug info", text)
 
