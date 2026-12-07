@@ -78,7 +78,7 @@ class Session:
                 if vol.GetMute():
                     return 0.0
                 value *= max(0.0, min(1.0, float(vol.GetMasterVolume())))
-            except Exception:
+            except Exception:   # session just closed: use the meter reading as is
                 pass
         return value
 

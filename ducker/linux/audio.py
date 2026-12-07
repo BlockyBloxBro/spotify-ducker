@@ -20,6 +20,8 @@ from pulsectl import _pulsectl as c
 from .. import log
 
 PEAK_RATE = 25
+METER_ID = "io.github.blockybloxbro.SpotifyDucker.meter"   # marks our own meter streams
+VOLUME_CACHE_S = 0.015   # one PulseAudio volume read per stream per check, not two or three
 
 
 class Session:
@@ -27,6 +29,7 @@ class Session:
         self._b, self.index, self.key = backend, index, key
         self.name, self.exe_path, self.is_system = name, exe_path, False
         self.corked = corked
+        self._vol, self._vol_at = None, -1.0
 
     def peak(self) -> float:
         if self._b.strict:
@@ -49,18 +52,25 @@ class Session:
                 "raw": self.raw_peak(), "volume": self.get_volume()}
 
     def get_volume(self):
+        now = time.monotonic()
+        if self._vol is not None and now - self._vol_at < VOLUME_CACHE_S:
+            return self._vol
         try:
             si = self._b.pulse.sink_input_info(self.index)
-            return float(si.volume.value_flat)
-        except Exception:
+            self._vol, self._vol_at = float(si.volume.value_flat), now
+            return self._vol
+        except Exception:   # the stream just ended
+            self._vol = None
             return None
 
     def set_volume(self, v: float) -> bool:
         try:
+            v = max(0.0, min(1.0, float(v)))
             si = self._b.pulse.sink_input_info(self.index)
-            self._b.pulse.volume_set_all_chans(si, max(0.0, min(1.0, float(v))))
+            self._b.pulse.volume_set_all_chans(si, v)
+            self._vol, self._vol_at = v, time.monotonic()
             return True
-        except Exception:
+        except Exception:   # the stream just ended; the engine stops on the next refresh
             return False
 
 
@@ -73,10 +83,15 @@ class AudioBackend:
         self._streams: dict[int, object] = {}   # sink input index -> pa_stream (peak meter)
         self._peaks: dict[int, float] = {}
         self._callbacks = {}                     # keep ctypes callbacks alive
+        # The peak meter needs two private pulsectl internals (pinned in requirements.txt). If a
+        # pulsectl upgrade removes them, fall back to Strict mode (stream state only) instead of crashing.
+        self._meters_ok = hasattr(self.pulse, "_ctx") and hasattr(self.pulse, "_pulse_poll")
+        if not self._meters_ok:
+            log.write("This pulsectl version has no peak-meter support; using Strict mode (stream state only).")
 
     @property
     def strict(self) -> bool:
-        return bool(self._strict_getter())
+        return bool(self._strict_getter()) or not self._meters_ok
 
     # ---------------------------------------------------------- meters
     def _open_meter(self, si) -> None:
@@ -86,7 +101,7 @@ class AudioBackend:
             return
         idx = si.index
         ss = c.PA_SAMPLE_SPEC(format=c.PA_SAMPLE_FLOAT32NE, rate=PEAK_RATE, channels=1)
-        props = c.pa.proplist_from_string("application.id=org.PulseAudio.pavucontrol")
+        props = c.pa.proplist_from_string(f"application.id={METER_ID}")
         s = c.pa.stream_new_with_proplist(self.pulse._ctx, "peak meter", c.byref(ss), None, props)
         c.pa.proplist_free(props)
 
@@ -123,8 +138,8 @@ class AudioBackend:
         if s is not None:
             try:
                 c.pa.stream_disconnect(s)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.write(f"Closing a peak meter failed: {exc!r}")
             c.pa.stream_unref(s)
 
     def pump(self) -> None:
@@ -151,7 +166,7 @@ class AudioBackend:
         live = set()
         for si in inputs:
             p = si.proplist
-            if p.get("application.id") == "org.PulseAudio.pavucontrol":
+            if p.get("application.id") in (METER_ID, "org.PulseAudio.pavucontrol"):
                 continue
             name = p.get("application.process.binary") or p.get("application.name") or f"stream {si.index}"
             exe = ""

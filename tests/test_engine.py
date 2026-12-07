@@ -7,8 +7,8 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["APPDATA"] = tempfile.mkdtemp()
 
-from ducker.engine import ENGAGED, IDLE, OFF, OVERRIDE, Engine  # noqa: E402
-from ducker.settings import FADE, IGNORE, PAUSE, AppRule, SettingsStore  # noqa: E402
+from ducker.engine import ENGAGED, IDLE, OFF, OVERRIDE, Engine
+from ducker.settings import FADE, IGNORE, PAUSE, AppRule, SettingsStore
 
 
 class FakeSession:

@@ -284,6 +284,7 @@ class ClassicQuickLevels(QuickLevels):
     def __init__(self, root, store, get_snapshot, icon_image=None):
         import tkinter as tk
         from tkinter import ttk
+
         from .classic_window import classic_style
         self.store = store
         self.win = tk.Toplevel(root)
@@ -336,6 +337,7 @@ class ClassicFirstRunSetup:
     def __init__(self, root, store, set_startup, on_done, icon_image=None):
         import tkinter as tk
         from tkinter import ttk
+
         from .classic_window import classic_style
         self.store, self.set_startup, self.on_done = store, set_startup, on_done
         self.s = store.copy()

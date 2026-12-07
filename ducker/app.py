@@ -6,10 +6,9 @@ import queue
 import sys
 import threading
 import tkinter as tk
-
-import customtkinter as ctk
 from datetime import datetime, timedelta
 
+import customtkinter as ctk
 import pystray
 from PIL import ImageTk
 
@@ -42,8 +41,8 @@ class App:
 
     # ------------------------------------------------------------- tray
     def _menu(self):
-        M, I = pystray.Menu, pystray.MenuItem
-        s = lambda: self.store.current  # noqa: E731
+        M, I = pystray.Menu, pystray.MenuItem  # noqa: E741
+        s = lambda: self.store.current
 
         def snooze(minutes):
             def go(icon, item):
@@ -110,8 +109,8 @@ class App:
         try:
             self.icon.notify("Watching for other audio again." if on else "Turned off. Your music won't be touched.",
                              "Spotify Ducker")
-        except Exception:
-            pass
+        except Exception as exc:
+            log.write(f"Couldn't show the on/off notification: {exc!r}")
 
     # ------------------------------------------------------------ engine
     def _engine_thread(self):
@@ -121,7 +120,9 @@ class App:
             log.write(f"Couldn't open the system mixer: {exc!r}")
             self.engine_ready.set()
             return
-        self.engine = Engine(self.store, backend, self.win.make_media(), on_change=self._on_engine_change)
+        from .media_worker import BackgroundMedia
+        media = BackgroundMedia(self.win.make_media())   # play/pause never block the engine thread
+        self.engine = Engine(self.store, backend, media, on_change=self._on_engine_change)
         self.engine_ready.set()
         self.engine.run(self.stop)
 

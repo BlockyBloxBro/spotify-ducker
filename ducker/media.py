@@ -9,7 +9,6 @@ the app lowers that player's volume instead.
 from __future__ import annotations
 
 import asyncio
-import concurrent.futures
 
 from . import log
 
@@ -22,16 +21,14 @@ AUMID_HINTS = {
 
 
 class MediaControl:
-    """All Windows Runtime calls run on one private worker thread, kept apart from COM audio code."""
-
-    TIMEOUT_S = 3.0
+    """Blocking calls. The app runs them on a background worker (media_worker.BackgroundMedia), never on
+    the engine thread, and replaces that worker if a Windows Runtime call hangs."""
 
     def __init__(self):
-        self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="media")
         self._available = True
+        self._last_status_err = ""
         try:
-            from winrt.windows.media.control import (  # noqa: F401
-                GlobalSystemMediaTransportControlsSessionManager)
+            from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager  # noqa: F401
         except Exception as exc:
             self._available = False
             log.write(f"Media controls unavailable, pausing will fall back to lowering: {exc!r}")
@@ -40,8 +37,7 @@ class MediaControl:
         if not self._available:
             return False
         try:
-            fut = self._pool.submit(lambda: asyncio.run(coro_fn(player)))
-            return bool(fut.result(timeout=self.TIMEOUT_S))
+            return bool(asyncio.run(coro_fn(player)))
         except Exception as exc:
             log.write(f"Media control call for {player} failed: {exc!r}")
             return False
@@ -57,9 +53,11 @@ class MediaControl:
         if not self._available:
             return None
         try:
-            fut = self._pool.submit(lambda: asyncio.run(_status(player)))
-            return fut.result(timeout=self.TIMEOUT_S)
-        except Exception:
+            return asyncio.run(_status(player))
+        except Exception as exc:
+            if repr(exc) != self._last_status_err:   # once per new error, not every second
+                self._last_status_err = repr(exc)
+                log.write(f"Media status check for {player} failed: {exc!r}")
             return None
 
 

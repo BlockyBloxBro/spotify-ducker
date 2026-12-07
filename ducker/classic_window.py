@@ -8,9 +8,19 @@ import tkinter as tk
 from datetime import datetime, timedelta
 from tkinter import messagebox, simpledialog, ttk
 
-from .settings import (ACTION_LABELS, ACTIONS, DEFAULT, FADE, IGNORE, PAUSE, AppRule, Settings,
-                       normalize_name, parse_hhmm)
 from .osal import HOTKEY_SUPPORTED, IS_WINDOWS, STARTUP_LABEL
+from .settings import (
+    ACTION_LABELS,
+    ACTIONS,
+    DEFAULT,
+    FADE,
+    IGNORE,
+    PAUSE,
+    AppRule,
+    Settings,
+    normalize_name,
+    parse_hhmm,
+)
 from .settings_common import ABOUT_ACCESS, ABOUT_USAGE, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
 
 LABEL_TO_ACTION = {v: k for k, v in ACTION_LABELS.items()}
@@ -487,7 +497,7 @@ class ClassicSettingsWindow(SettingsActions):
         except tk.TclError:
             return
         try:
-            with open(self._log.path(), "r", encoding="utf-8", errors="replace") as fh:
+            with open(self._log.path(), encoding="utf-8", errors="replace") as fh:
                 text = "".join(fh.readlines()[-300:])
         except OSError:
             text = "Nothing yet. Play some music, then start a video to see the app at work.\n"
@@ -511,8 +521,8 @@ class ClassicSettingsWindow(SettingsActions):
         try:
             from .osal import open_path
             open_path(self._log.path())
-        except Exception:
-            pass
+        except Exception as exc:
+            self._log.write(f"Couldn't open the activity log: {exc!r}")
 
     # -------------------------------------------------------------- About
     def _about_tab(self):

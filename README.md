@@ -84,7 +84,7 @@ The menu has **On** (also the hotkey, Ctrl+Alt+M by default), **Quick levels** (
 The app is built to touch as little as possible:
 
 - **No admin rights.** It runs as you (`asInvoker`) and never asks to elevate.
-- **No network, with one exception you control.** No Spotify login, no API keys, no telemetry, and no automatic or background checks of any kind. The only network code is the **Check for updates** button in Settings > Options. It runs only when you press it, contacts only GitHub (for `BlockyBloxBro/spotify-ducker`), tells you whether a newer version exists, and downloads only if you say yes. The download is checked against the SHA-256 fingerprint published with the release and thrown away if it doesn't match. It's unpacked into `%LOCALAPPDATA%\SpotifyDucker\staging`, copied over the app's folder after the app closes, and the staging copy is then deleted. The app stays in the same place, so shortcuts and Start with Windows keep working.
+- **No network, with one exception you control.** No Spotify login, no API keys, no telemetry, and no automatic or background checks of any kind. The only network code is the **Check for updates** button in Settings > Options. It runs only when you press it, contacts only GitHub (for `BlockyBloxBro/spotify-ducker`), tells you whether a newer version exists, and downloads only if you say yes. The download is checked against the SHA-256 fingerprint published with the release and thrown away if it doesn't match (and, once a publisher key is set in `version.py`, against the publisher's minisign signature too). It's unpacked into `%LOCALAPPDATA%\SpotifyDucker\staging`. After the app closes, the new files are copied next to the old ones, swapped in, and only then are the old ones deleted; if anything fails, the old version is put back and started again. The staging copy is then deleted. The app stays in the same place, so shortcuts and Start with Windows keep working.
 - **No recording.** It uses the Windows Core Audio *session* API, the same data the volume mixer shows. It reads one loudness number per app and sets the volume of your music players. It never opens a recording stream, never reads audio samples and never touches your microphone.
 - **Pausing** goes through Windows' own media controls (the same as the volume flyout and lock screen). It is aimed at the music player's media session only, so it can't pause your video or call.
 - **No keyboard hook.** The hotkey uses `RegisterHotKey`, so Windows only tells the app when that exact combination is pressed. It never sees anything else you type.
@@ -100,7 +100,15 @@ To remove the app, quit it, untick Start with Windows first if you turned it on,
 
 Releases publish themselves. Every push to `main` builds and tests the app. When `__version__` in `ducker/version.py` is a version that hasn't been released yet, the workflow also creates the `vX.Y.Z` tag and release, using `RELEASE_NOTES.md` as the description, and attaches `SpotifyDucker-win64.zip` (the app folder) with its SHA-256 file. It also attaches a single-file `SpotifyDucker.exe` so copies of 0.2.0, which expect that file, can still update themselves.
 
-To release: update `RELEASE_NOTES.md`, raise the version number, and push. Pushes that don't change the version only build; they never publish. The repository must stay **public** so the update button can read releases without signing in.
+The workflow's token is read-only except in the final publish job, actions are pinned by commit, and a checks job runs Ruff, Bandit and pip-audit on every push.
+
+To release: update `RELEASE_NOTES.md`, raise the version number, and push. The workflow creates the release as a **draft**; it isn't public (and the update button can't see it) until it's signed and published:
+
+1. Open the draft under Releases and download `SpotifyDucker-win64.zip` and `SpotifyDucker-linux-x64.tar.gz`.
+2. Sign each one with the secret key on your own PC (never on GitHub): `minisign -Sm SpotifyDucker-win64.zip SpotifyDucker-linux-x64.tar.gz`
+3. Upload the two `.minisig` files to the draft and press **Publish release**.
+
+The matching public key is `UPDATE_PUBKEY` in `ducker/version.py`. Once it's set, the app installs only updates with a valid signature from that key. Keep `minisign.key` and its password backed up: if it's lost, a new key has to be shipped in a release that people install by hand. Pushes that don't change the version only build; they never publish. The repository must stay **public** so the update button can read releases without signing in.
 
 ## For tinkerers
 
@@ -109,6 +117,7 @@ ducker/
   engine.py           decision logic (no Windows code; tested in tests/)
   audio.py            reads the volume mixer (pycaw/comtypes)
   media.py            pause/play through Windows media controls (winrt)
+  media_worker.py     runs pause/play off the engine thread, so a stuck call can't freeze it
   winextras.py        hotkey, start with Windows, single instance
   settings.py         settings and their defaults
   settings_window.py  the Modern settings window (CustomTkinter)
@@ -117,9 +126,10 @@ ducker/
   popups.py           Quick levels and first-run setup
   testsound.py        the test chime
   updater.py          the manual "Check for updates" (only network code)
+  signing.py          checks the publisher's signature on updates (minisign format)
   version.py          version number and update repository
   icons.py            the logo, drawn in code
   app.py              wires it all together with the tray icon (pystray)
 ```
 
-Run the tests with `python -m pytest tests`. These work on any OS.
+Run the tests with `python -m pytest tests`. These work on any OS. Lint with `ruff check .` (tools: `pip install -r requirements-dev.txt`).

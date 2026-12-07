@@ -8,14 +8,18 @@ A "session" (from audio.py) must provide:
     (optional) raw_peak(): loudness before the app's own volume, if the system reports that
 A "media" object must provide:
     pause(player_name) -> bool, play(player_name) -> bool
+    (optional) status(player_name) -> "playing" / "paused" / None
+    (optional) submit(kind, player_name) -> concurrent.futures.Future, to run those calls off the
+               engine thread (see media_worker.py). Without it the calls are made directly.
 """
 from __future__ import annotations
 
+import concurrent.futures
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable, Optional
 
 from . import log
 from .settings import DEFAULT, FADE, IGNORE, PAUSE, Settings, SettingsStore
@@ -30,6 +34,16 @@ class _Activity:
     action: str
     level: int
     qualified: bool = False   # played long enough to count (not a short ding)
+
+
+@dataclass
+class _MediaCall:
+    kind: str                 # "pause", "play" or "status"
+    player: str
+    ctx: str                  # why: "engage", "upgrade", "release", "undo" or "status"
+    fut: concurrent.futures.Future
+    t0: float
+    late: bool = False        # gave up waiting; still watched in case a pause lands late
 
 
 @dataclass
@@ -48,6 +62,8 @@ class Engine:
     MUSIC_HOLD_S = 2.0     # music counts as playing if heard in the last 2 s
     PAUSE_GRACE_S = 2.5    # ignore the music's tail right after pausing it
     RECOVERY_WINDOW_S = 60
+    MEDIA_TIMEOUT_S = 3.5  # stop waiting for a play/pause answer after this
+    MEDIA_LATE_S = 60      # stop watching for a late answer after this
 
     def __init__(
         self,
@@ -56,7 +72,7 @@ class Engine:
         media,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], datetime] = datetime.now,
-        on_change: Optional[Callable[["Engine"], None]] = None,
+        on_change: Callable[[Engine], None] | None = None,
     ):
         self.store = store
         self.backend = backend
@@ -76,6 +92,8 @@ class Engine:
         self._heard: dict[str, float] = {}
         self._paused: dict[str, float] = {}
         self._tried_pause: set[str] = set()
+        self._inflight: list[_MediaCall] = []   # media calls running in the background
+        self._want_level: float | None = None
 
         self._ducked: set[str] = set()          # music players whose volume we control
         self._originals: dict[str, float] = {}  # session key -> volume before ducking
@@ -83,16 +101,16 @@ class Engine:
         self._released: set[str] = set()        # sessions the user changed by hand
         self._factor = 1.0
         self._target = 1.0
-        self._fade: Optional[tuple] = None      # (from, to, t0, duration)
+        self._fade: tuple | None = None      # (from, to, t0, duration)
         self._reason: list[str] = []
 
         self._recovery_until = clock() + self.RECOVERY_WINDOW_S
         self._recovery_done = False
         self._last_status_check = -1e9
         self._pending_saved: dict = dict(store.current.pending_restore)
-        self._dbg_request: Optional[float] = None   # set by the settings window ("Copy debug info")
-        self._dbg: Optional[dict] = None
-        self.debug_result: Optional[str] = None
+        self._dbg_request: float | None = None   # set by the settings window ("Copy debug info")
+        self._dbg: dict | None = None
+        self.debug_result: str | None = None
 
     # ------------------------------------------------------------------ loop
     def run(self, stop: threading.Event) -> None:
@@ -122,6 +140,8 @@ class Engine:
         if now - self._last_refresh >= self.REFRESH_S:
             self._sessions = self.backend.list_sessions()
             self._last_refresh = now
+            for n in [n for n, t in self._heard.items() if now - t > 60]:
+                del self._heard[n]
         if now - self._last_eval >= self.EVAL_S - 0.005:
             self._last_eval = now
             self._evaluate(now)
@@ -178,8 +198,8 @@ class Engine:
                         f"{now - d['t0']:4.1f}s {top.name} raw={raw:.2f} app={top.peak():.2f} vol={top.get_volume() or 0:.2f}"
                         + "".join(f" shown={r.peak:.2f}" for r in self.snapshot if r.name == top.name)[:12]
                         + (f" speakers={max(outs[-8:]):.2f}" if outs else ""))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    d.setdefault("timeline", []).append(f"{now - d['t0']:4.1f}s reading failed: {exc!r}")
         for sess in self._sessions:
             fn = getattr(sess, "debug", None)
             try:
@@ -201,6 +221,7 @@ class Engine:
     def _debug_text(self, d: dict, now: float) -> str:
         import platform
         import sys as _sys
+
         from .version import __version__
         secs = max(0.001, now - d["t0"])
         s = self.store.current
@@ -211,7 +232,7 @@ class Engine:
 
         def fmt(v):
             return f"{v:.3f}" if isinstance(v, float) else str(v)
-        for key, r in sorted(d["rows"].items(), key=lambda kv: kv[1]["name"].lower()):
+        for _key, r in sorted(d["rows"].items(), key=lambda kv: kv[1]["name"].lower()):
             last = r["last"]
             extra = "  ".join(f"{k}={fmt(v)}" for k, v in last.items() if k not in ("raw", "shown", "volume"))
             rng = "  ".join(f"{k} {fmt(r['min'][k])}..{fmt(r['max'][k])}" for k in ("raw", "shown", "volume")
@@ -307,7 +328,9 @@ class Engine:
         want_level = (min(fade_levels) / 100.0) if fade_levels else None
         self._reason = sorted(n for n, _ in qualified)
 
+        self._want_level = want_level
         self._crash_recovery(now, s)
+        self._poll_media(now)
 
         if not self.is_on(s):
             if self.state in (ENGAGED, OVERRIDE):
@@ -334,7 +357,7 @@ class Engine:
                     self._upgrade_to_pause(now, s)
                 if self._ducked and want_level is not None and abs(want_level - self._target) > 1e-6:
                     self._start_fade(now, want_level, s.fade_out_ms if want_level < self._target else s.fade_in_ms)
-                if not self._paused and not self._originals:
+                if not self._paused and not self._originals and not self._pending_pauses():
                     self._ducked.clear()
                     self._fade = None
                     self._save_pending()
@@ -351,40 +374,40 @@ class Engine:
         check_media = now - self._last_status_check >= 1.0
         if check_media:
             self._last_status_check = now
+        asking = {c.player for c in self._inflight if c.kind == "status"}
         for n, t0 in list(self._paused.items()):
             by_ear = now - t0 > self.PAUSE_GRACE_S and self._heard.get(n, -1e9) > t0 + self.PAUSE_GRACE_S
-            by_media = False
-            if check_media and now - t0 > 0.5:
-                status_fn = getattr(self.media, "status", None)
-                st = status_fn(n) if status_fn else None
-                by_media = st == "playing"
-            if by_ear or by_media:
-                log.write(f"You started {n} yourself; it won't be paused or resumed again until the other audio stops.")
-                del self._paused[n]
+            if by_ear:
+                self._user_resumed(n)
+            elif check_media and now - t0 > 0.5 and n not in asking:
+                self._media("status", n, "status", now)   # answer arrives in a later tick
+
+    def _user_resumed(self, n: str) -> None:
+        if self._paused.pop(n, None) is not None:
+            log.write(f"You started {n} yourself; it won't be paused or resumed again until the other audio stops.")
 
     def _engage(self, now, s, playing, want_pause, want_level) -> None:
         self._recovery_done = True
         self._tried_pause = set()
-        to_fade = []
+        self._want_level = want_level
+        self.state = ENGAGED
         if want_pause:
             for n in playing:
                 self._tried_pause.add(n)
-                if self.media.pause(n):
-                    self._paused[n] = now
-                    log.write(f"Paused {n} for {', '.join(self._reason)}.")
-                else:
-                    log.write(f"Couldn't pause {n}; lowering it instead.")
-                    to_fade.append(n)
+                self._media("pause", n, "engage", now)   # falls back to lowering if it fails
         else:
-            to_fade = list(playing)
-        if to_fade:
-            level = want_level if want_level is not None else s.duck_level / 100.0
-            self._ducked.update(to_fade)
-            self._capture_originals()
-            self._save_pending()
-            self._start_fade(now, level, s.fade_out_ms)
-            log.write(f"Lowering {', '.join(to_fade)} to {round(level * 100)}% for {', '.join(self._reason)}.")
-        self.state = ENGAGED if (self._paused or self._ducked) else IDLE
+            self._duck(list(playing), now)
+        if not (self._paused or self._ducked or self._pending_pauses()):
+            self.state = IDLE
+
+    def _duck(self, names, now) -> None:
+        s = self.store.current
+        level = self._want_level if self._want_level is not None else s.duck_level / 100.0
+        self._ducked.update(names)
+        self._capture_originals()
+        self._save_pending()
+        self._start_fade(now, level, s.fade_out_ms)
+        log.write(f"Lowering {', '.join(names)} to {round(level * 100)}% for {', '.join(self._reason)}.")
 
     def _upgrade_to_pause(self, now, s) -> None:
         for n in list(self._ducked):
@@ -393,8 +416,90 @@ class Engine:
             self._tried_pause.add(n)
             if now - self._heard.get(n, -1e9) > self.MUSIC_HOLD_S:
                 continue
-            if self.media.pause(n):
-                self._paused[n] = now
+            self._media("pause", n, "upgrade", now)
+
+    def _release(self, now, s) -> None:
+        for n in list(self._paused):
+            self._media("play", n, "release", now)
+        self._paused.clear()
+        self._tried_pause.clear()
+        if self._ducked:
+            self._start_fade(now, 1.0, s.fade_in_ms)
+            log.write("Other audio stopped; bringing the music back up.")
+
+    # ------------------------------------------------- media (play/pause)
+    def _media(self, kind: str, player: str, ctx: str, now: float) -> None:
+        """Start a play/pause/status call. With a background media worker the engine keeps
+        ticking (fades included) and handles the answer in _poll_media."""
+        submit = getattr(self.media, "submit", None)
+        fut: concurrent.futures.Future
+        if submit is not None:
+            try:
+                fut = submit(kind, player)
+            except Exception as exc:
+                fut = concurrent.futures.Future()
+                fut.set_exception(exc)
+        else:   # a plain, synchronous media object
+            fut = concurrent.futures.Future()
+            try:
+                fn = getattr(self.media, kind, None)
+                fut.set_result(fn(player) if fn else None)
+            except Exception as exc:
+                fut.set_exception(exc)
+        call = _MediaCall(kind, player, ctx, fut, now)
+        if fut.done():
+            self._media_done(call, now)
+        else:
+            self._inflight.append(call)
+
+    def _pending_pauses(self) -> set:
+        return {c.player for c in self._inflight if c.kind == "pause" and not c.late}
+
+    def _poll_media(self, now: float) -> None:
+        calls, self._inflight = self._inflight, []
+        for call in calls:
+            if call.fut.done():
+                self._media_done(call, now)
+            elif call.late:
+                if now - call.t0 < self.MEDIA_LATE_S:
+                    self._inflight.append(call)
+            elif now - call.t0 > self.MEDIA_TIMEOUT_S:
+                log.write(f"{call.player} didn't answer a {call.kind} request in time; carrying on without it.")
+                call.late = True
+                self._inflight.append(call)
+                if call.kind == "pause":
+                    self._pause_failed(call, now)
+            else:
+                self._inflight.append(call)
+
+    def _media_done(self, call: _MediaCall, now: float) -> None:
+        n = call.player
+        try:
+            result = call.fut.result(timeout=0)
+        except BaseException as exc:   # failed, or cancelled after a stuck worker was replaced
+            if call.kind != "status":
+                log.write(f"Media control call ({call.kind} {n}) failed: {exc!r}")
+            result = None
+        if call.late:
+            if call.kind == "pause" and result:
+                log.write(f"{n} paused late, after it had been lowered instead; resuming it.")
+                self._media("play", n, "undo", now)
+            return
+        if call.kind == "status":
+            if result == "playing" and n in self._paused and call.t0 - self._paused[n] > 0.5:
+                self._user_resumed(n)
+        elif call.kind == "play":
+            if call.ctx == "release":
+                log.write(f"Resumed {n}." if result else f"Couldn't resume {n}.")
+        elif not result:
+            self._pause_failed(call, now)
+        elif self.state != ENGAGED:
+            # The other audio stopped (or you turned the app off) before the pause went through.
+            log.write(f"{n} paused after the other audio had already stopped; resuming it.")
+            self._media("play", n, "undo", now)
+        else:
+            self._paused[n] = now
+            if call.ctx == "upgrade":
                 for sess in self._player_sessions(n):
                     orig = self._originals.pop(sess.key, None)
                     self._last_set.pop(sess.key, None)
@@ -403,18 +508,14 @@ class Engine:
                 self._ducked.discard(n)
                 self._save_pending()
                 log.write(f"Paused {n} (a call or other pause-app started).")
-
-    def _release(self, now, s) -> None:
-        for n in list(self._paused):
-            if self.media.play(n):
-                log.write(f"Resumed {n}.")
             else:
-                log.write(f"Couldn't resume {n}.")
-        self._paused.clear()
-        self._tried_pause.clear()
-        if self._ducked:
-            self._start_fade(now, 1.0, s.fade_in_ms)
-            log.write("Other audio stopped; bringing the music back up.")
+                log.write(f"Paused {n} for {', '.join(self._reason)}.")
+
+    def _pause_failed(self, call: _MediaCall, now: float) -> None:
+        if call.ctx == "engage" and self.state == ENGAGED and call.player not in self._ducked:
+            log.write(f"Couldn't pause {call.player}; lowering it instead.")
+            self._duck([call.player], now)
+        # A failed upgrade simply leaves the music lowered.
 
     # ---------------------------------------------------------------- fade
     def _start_fade(self, now, to, ms) -> None:
@@ -545,6 +646,14 @@ class Engine:
     def shutdown(self) -> None:
         """Put everything back right away (used when quitting)."""
         try:
+            for call in self._inflight:   # a pause that is still on its way: wait briefly, then undo it
+                if call.kind == "pause":
+                    try:
+                        if call.fut.result(timeout=1.0):
+                            self._paused[call.player] = 0.0
+                    except Exception as exc:
+                        log.write(f"Pending pause of {call.player} didn't finish: {exc!r}")
+            self._inflight.clear()
             for n in list(self._paused):
                 self.media.play(n)
             self._paused.clear()

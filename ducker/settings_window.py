@@ -11,8 +11,8 @@ import customtkinter as ctk
 
 from . import ui_theme as T
 from .osal import HOTKEY_SUPPORTED, IS_WINDOWS, STARTUP_LABEL
-from .settings_common import ABOUT_ACCESS, ABOUT_USAGE, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
 from .settings import DEFAULT, FADE, IGNORE, PAUSE, AppRule, Settings, normalize_name, parse_hhmm
+from .settings_common import ABOUT_ACCESS, ABOUT_USAGE, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
 
 SHORT = {DEFAULT: "Main setting", FADE: "Lower music", PAUSE: "Pause music", IGNORE: "Ignore"}
 SHORT_TO_ACTION = {v: k for k, v in SHORT.items()}
@@ -647,7 +647,7 @@ class SettingsWindow(SettingsActions):
         except Exception:
             return
         try:
-            with open(self._log.path(), "r", encoding="utf-8", errors="replace") as fh:
+            with open(self._log.path(), encoding="utf-8", errors="replace") as fh:
                 text = "".join(fh.readlines()[-300:])
         except OSError:
             text = "Nothing yet. Play some music, then start a video to see the app at work.\n"
@@ -671,8 +671,8 @@ class SettingsWindow(SettingsActions):
         try:
             from .osal import open_path
             open_path(self._log.path())
-        except Exception:
-            pass
+        except Exception as exc:
+            self._log.write(f"Couldn't open the activity log: {exc!r}")
 
     # --------------------------------------------------------------- save
     def save(self):

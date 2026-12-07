@@ -11,8 +11,7 @@ EXE_NAME = "SpotifyDucker.exe" if IS_WINDOWS else "SpotifyDucker"
 RELEASE_ASSET = "SpotifyDucker-win64.zip" if IS_WINDOWS else "SpotifyDucker-linux-x64.tar.gz"
 
 if IS_WINDOWS:
-    from .winextras import (Hotkey, already_running, get_start_with_windows,  # noqa: F401
-                            set_start_with_windows, wait_for_pid)
+    from .winextras import Hotkey, already_running, get_start_with_windows, set_start_with_windows, wait_for_pid
 
     def open_path(path: str) -> None:
         os.startfile(path)  # type: ignore[attr-defined]
@@ -21,8 +20,15 @@ if IS_WINDOWS:
         import winsound
         winsound.PlaySound(data, winsound.SND_MEMORY)
 else:
-    from .linux.system import (Hotkey, already_running, get_start_with_windows,  # noqa: F401
-                               open_path, play_wav_bytes, set_start_with_windows, wait_for_pid)
+    from .linux.system import (  # noqa: F401
+        Hotkey,
+        already_running,
+        get_start_with_windows,
+        open_path,
+        play_wav_bytes,
+        set_start_with_windows,
+        wait_for_pid,
+    )
 
 
 def make_audio_backend(store):

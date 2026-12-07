@@ -118,17 +118,36 @@ def set_start_with_windows(on: bool) -> None:
 
 
 _mutex = None
+_k32 = None
+
+
+def _kernel32():
+    """Our own kernel32 handle: use_last_error=True so GetLastError is captured right after each
+    call (a separate GetLastError call can see a value Python itself overwrote in between)."""
+    global _k32
+    if _k32 is None:
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateMutexW.restype = wintypes.HANDLE
+        k.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        _k32 = k
+    return _k32
 
 
 def already_running() -> bool:
     global _mutex
-    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\SpotifyDucker.SingleInstance")
-    return ctypes.windll.kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
+    k32 = _kernel32()
+    _mutex = k32.CreateMutexW(None, False, "Local\\SpotifyDucker.SingleInstance")
+    return ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
 
 
 def wait_for_pid(pid: int, timeout_s: float = 15) -> None:
     SYNCHRONIZE = 0x00100000
-    h = ctypes.windll.kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+    k32 = _kernel32()
+    h = k32.OpenProcess(SYNCHRONIZE, False, pid)
     if h:
-        ctypes.windll.kernel32.WaitForSingleObject(h, int(timeout_s * 1000))
-        ctypes.windll.kernel32.CloseHandle(h)
+        k32.WaitForSingleObject(h, int(timeout_s * 1000))
+        k32.CloseHandle(h)

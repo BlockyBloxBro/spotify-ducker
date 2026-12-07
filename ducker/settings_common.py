@@ -3,12 +3,13 @@ import/export, and the manual update check. Each window supplies a few small UI 
 from __future__ import annotations
 
 import copy
-import sys
 import json
 import os
+import sys
 import threading
 from tkinter import filedialog, messagebox
 
+from . import log
 from .settings import Settings, normalize_name
 
 MODERN, CLASSIC = "modern", "classic"
@@ -113,7 +114,7 @@ class SettingsActions:
         if not path:
             return
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
             if not isinstance(data, dict):
                 raise ValueError("not a settings file")
@@ -136,8 +137,8 @@ class SettingsActions:
             os.makedirs(app_folder(), exist_ok=True)
             from .osal import open_path
             open_path(app_folder())
-        except Exception:
-            pass
+        except Exception as exc:
+            log.write(f"Couldn't open the settings folder: {exc!r}")
 
     # ------------------------------------------------------------- test
     def _test(self):
@@ -169,8 +170,8 @@ class SettingsActions:
             try:
                 self.win.clipboard_clear()
                 self.win.clipboard_append(text)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.write(f"Couldn't copy debug info to the clipboard: {exc!r}")
             on_status("Debug info copied. Paste it into the chat.")
             self._show_text("Debug info", text)
 
