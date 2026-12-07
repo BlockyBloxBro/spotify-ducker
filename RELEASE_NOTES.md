@@ -4,6 +4,15 @@ Each download has a `.sha256` fingerprint next to it.
 
 Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
 
+What's new in 0.6.2 (bug fixes):
+- After a crash or an unexpected shutdown while the music was lowered, your music player gets its normal volume back whenever you next open it, on every output device. Before, this only worked if it opened within a minute.
+- If the music can't be paused while it's fading back up, it's lowered instead of playing at full volume over your call.
+- A settings file that's briefly locked (by antivirus or a backup tool) is no longer replaced with the defaults, and settings are written to disk more safely.
+- Linux: switching to headphones or other speakers no longer stops the app noticing that sound.
+- Smaller fixes: hotkeys with letters like ß are refused instead of breaking Save, importing an unrelated file is refused, Classic Quick levels saves the level it shows, Start with Windows works when running from source, uninstall says if it couldn't remove the startup entry, and the tray shows "Pausing..." while a pause is on its way.
+- Linux: Browse in the first-run setup shows all programs, and opening folders and the test sound work in the packaged app.
+- Release builds now install every package from an exact, fingerprint-checked list, and are built without the test tools.
+
 What's new in 0.6.1 (bug fixes):
 - After you move your music player's volume yourself while it's lowered, the next sound lowers it again. Before, it stopped working until you restarted the app.
 - If your music player closes, or your headphones are unplugged, while the music is lowered, it comes back at its normal volume instead of staying quiet.
