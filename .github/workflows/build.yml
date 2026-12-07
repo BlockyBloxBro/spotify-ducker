@@ -2,7 +2,7 @@ name: Build and publish (Windows and Linux)
 
 # Every push to main builds and tests the app.
 # If ducker/version.py has a version that hasn't been released yet, this also creates the
-# vX.Y.Z tag and GitHub release and attaches SpotifyDucker-win64.zip and SpotifyDucker-linux-x64.tar.gz
+# vX.Y.Z GitHub release as a DRAFT and attaches SpotifyDucker-win64.zip and SpotifyDucker-linux-x64.tar.gz
 # (the app folders) plus SHA-256 files.
 # So a release happens only when someone raises the version number (AJ approves each bump).
 
@@ -191,6 +191,7 @@ jobs:
         if: steps.rel.outputs.new == 'true'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2.6.2
         with:
+          draft: true   # AJ signs the downloads on their own PC, uploads the .minisig files, then publishes
           tag_name: v${{ needs.windows.outputs.version }}
           target_commitish: ${{ github.sha }}
           name: Spotify Ducker ${{ needs.windows.outputs.version }}

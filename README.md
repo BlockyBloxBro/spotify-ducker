@@ -102,7 +102,13 @@ Releases publish themselves. Every push to `main` builds and tests the app. When
 
 The workflow's token is read-only except in the final publish job, actions are pinned by commit, and a checks job runs Ruff, Bandit and pip-audit on every push.
 
-To release: update `RELEASE_NOTES.md`, raise the version number, and push. Pushes that don't change the version only build; they never publish. The repository must stay **public** so the update button can read releases without signing in.
+To release: update `RELEASE_NOTES.md`, raise the version number, and push. The workflow creates the release as a **draft**; it isn't public (and the update button can't see it) until it's signed and published:
+
+1. Open the draft under Releases and download `SpotifyDucker-win64.zip` and `SpotifyDucker-linux-x64.tar.gz`.
+2. Sign each one with the secret key on your own PC (never on GitHub): `minisign -Sm SpotifyDucker-win64.zip SpotifyDucker-linux-x64.tar.gz`
+3. Upload the two `.minisig` files to the draft and press **Publish release**.
+
+The matching public key is `UPDATE_PUBKEY` in `ducker/version.py`. Once it's set, the app installs only updates with a valid signature from that key. Keep `minisign.key` and its password backed up: if it's lost, a new key has to be shipped in a release that people install by hand. Pushes that don't change the version only build; they never publish. The repository must stay **public** so the update button can read releases without signing in.
 
 ## For tinkerers
 
