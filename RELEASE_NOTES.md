@@ -4,9 +4,13 @@ Each download has a `.sha256` fingerprint next to it.
 
 Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
 
-What's new in 0.4.4:
+What's new in 0.5.0 (security update):
 - Fixed: pressing **Play test sound** with no music playing could freeze the whole app. The test sound now plays from a small separate copy of the app that closes when it's done, so the app never waits on it.
-- Security hardening: play/pause calls to your music player can no longer stall the app, and updates are swapped in more safely (rolled back if anything goes wrong).
+- Play/pause calls to your music player run in the background, so a player that stops answering can't stall the app or leave your music stuck lowered or paused.
+- Safer updates: the new version is put in place next to the old one, and if anything goes wrong the old version comes back and starts again. Downloads must stay on HTTPS and have a size limit.
+- Damaged settings reset only the broken part (the unreadable file is kept as `settings.json.bad`).
+- Linux: the single-instance lock no longer uses the shared /tmp folder, and the autostart entry is quoted correctly.
+- Release builds are locked down (read-only build permissions, pinned tools, security scans on every build).
 
 What's new in 0.4.3:
 - Really checks 30 times a second on Windows (it was about 21, because Windows rounded each short wait up to its 15.6 ms timer).
