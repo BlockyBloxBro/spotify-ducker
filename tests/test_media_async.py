@@ -7,10 +7,11 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from ducker.engine import ENGAGED, IDLE  # noqa: E402
-from ducker.media_worker import BackgroundMedia  # noqa: E402
-from ducker.settings import PAUSE  # noqa: E402
-from test_engine import make, run  # noqa: E402
+from test_engine import make, run
+
+from ducker.engine import ENGAGED, IDLE
+from ducker.media_worker import BackgroundMedia
+from ducker.settings import PAUSE
 
 
 class ManualMedia:

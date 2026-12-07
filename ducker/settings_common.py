@@ -3,9 +3,9 @@ import/export, and the manual update check. Each window supplies a few small UI 
 from __future__ import annotations
 
 import copy
-import sys
 import json
 import os
+import sys
 import threading
 from tkinter import filedialog, messagebox
 
@@ -114,7 +114,7 @@ class SettingsActions:
         if not path:
             return
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
             if not isinstance(data, dict):
                 raise ValueError("not a settings file")

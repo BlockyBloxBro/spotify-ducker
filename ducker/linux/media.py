@@ -16,7 +16,7 @@ def match_player(player: str, names) -> str | None:
     """The MPRIS bus name for a player: an exact match on the first name segment wins
     (org.mpris.MediaPlayer2.spotify for "Spotify"); a partial match is only a fallback, and
     never for names shorter than 4 letters, which would match almost anything."""
-    squash = lambda x: x.lower().replace(" ", "").replace("-", "").replace("_", "")  # noqa: E731
+    squash = lambda x: x.lower().replace(" ", "").replace("-", "").replace("_", "")
     want = squash(player)
     tails = [(n, squash(n[len(MPRIS):].split(".")[0])) for n in names if n.startswith(MPRIS)]
     for n, tail in tails:

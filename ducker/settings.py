@@ -11,8 +11,8 @@ import os
 import shutil
 import threading
 from dataclasses import asdict, dataclass, field, fields
-from datetime import datetime, time as dtime
-from typing import Optional
+from datetime import datetime
+from datetime import time as dtime
 
 APP_NAME = "SpotifyDucker"
 
@@ -66,7 +66,7 @@ def normalize_name(name: str) -> str:
     return name.strip()
 
 
-def parse_hhmm(text: str) -> Optional[dtime]:
+def parse_hhmm(text: str) -> dtime | None:
     try:
         return datetime.strptime(text.strip(), "%H:%M").time()
     except (ValueError, AttributeError):
@@ -77,7 +77,7 @@ def parse_hhmm(text: str) -> Optional[dtime]:
 class AppRule:
     app: str                      # process name without .exe, e.g. "chrome"
     action: str = DEFAULT         # one of ACTIONS
-    level: Optional[int] = None   # music volume % while this app plays (fade only); None = main setting
+    level: int | None = None   # music volume % while this app plays (fade only); None = main setting
     path: str = ""                # the .exe you picked, if any (display only)
 
 
@@ -106,7 +106,7 @@ class Settings:
     game_folders: list = field(default_factory=lambda: list(DEFAULT_GAME_FOLDERS))
 
     # Off switches
-    snooze_until: Optional[str] = None  # ISO local time
+    snooze_until: str | None = None  # ISO local time
     quiet_hours_enabled: bool = False
     quiet_start: str = "22:00"
     quiet_end: str = "07:00"
@@ -121,7 +121,7 @@ class Settings:
     pending_restore: dict = field(default_factory=dict)
 
     # ---- helpers -------------------------------------------------------
-    def clamp(self) -> "Settings":
+    def clamp(self) -> Settings:
         """Fix every field on its own. A wrong value (say "20" or null where a number belongs, from a
         hand-edited file) only resets that one field, never the whole file."""
         defaults = Settings()
@@ -180,7 +180,7 @@ class Settings:
                                 if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0}
         return self
 
-    def rule_for(self, app: str) -> Optional[AppRule]:
+    def rule_for(self, app: str) -> AppRule | None:
         low = app.lower()
         for r in self.rules:
             if r.app.lower() == low:
@@ -188,7 +188,7 @@ class Settings:
         return None
 
     def is_music_player(self, app: str) -> bool:
-        squash = lambda x: x.lower().replace(" ", "").replace("-", "").replace("_", "")  # noqa: E731
+        squash = lambda x: x.lower().replace(" ", "").replace("-", "").replace("_", "")
         low = squash(app)
         return any(squash(m) == low for m in self.music_players)
 
@@ -203,7 +203,7 @@ class Settings:
             return any(f.lower() in p for f in self.game_folders)
         return False
 
-    def snoozed(self, now: datetime) -> Optional[datetime]:
+    def snoozed(self, now: datetime) -> datetime | None:
         if not self.snooze_until:
             return None
         try:
@@ -225,7 +225,7 @@ class Settings:
         return json.dumps(asdict(self), indent=2)
 
     @classmethod
-    def from_dict(cls, data: dict) -> "Settings":
+    def from_dict(cls, data: dict) -> Settings:
         if not isinstance(data, dict):
             raise ValueError("settings file isn't a JSON object")
         known = {f.name for f in fields(cls)}
@@ -259,14 +259,14 @@ def _clean_names(names) -> list:
 class SettingsStore:
     """Thread-safe holder. The engine reads `current`; the UI saves a whole new copy."""
 
-    def __init__(self, path: Optional[str] = None):
+    def __init__(self, path: str | None = None):
         self.path = path or settings_path()
         self._lock = threading.Lock()
         self.current = self._load()
 
     def _load(self) -> Settings:
         try:
-            with open(self.path, "r", encoding="utf-8") as f:
+            with open(self.path, encoding="utf-8") as f:
                 return Settings.from_dict(json.load(f))
         except FileNotFoundError:
             return Settings()

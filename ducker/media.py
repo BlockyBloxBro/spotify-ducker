@@ -28,8 +28,7 @@ class MediaControl:
         self._available = True
         self._last_status_err = ""
         try:
-            from winrt.windows.media.control import (  # noqa: F401
-                GlobalSystemMediaTransportControlsSessionManager)
+            from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager  # noqa: F401
         except Exception as exc:
             self._available = False
             log.write(f"Media controls unavailable, pausing will fall back to lowering: {exc!r}")

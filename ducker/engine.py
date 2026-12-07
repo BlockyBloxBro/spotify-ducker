@@ -17,9 +17,9 @@ from __future__ import annotations
 import concurrent.futures
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable, Optional
 
 from . import log
 from .settings import DEFAULT, FADE, IGNORE, PAUSE, Settings, SettingsStore
@@ -72,7 +72,7 @@ class Engine:
         media,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], datetime] = datetime.now,
-        on_change: Optional[Callable[["Engine"], None]] = None,
+        on_change: Callable[[Engine], None] | None = None,
     ):
         self.store = store
         self.backend = backend
@@ -93,7 +93,7 @@ class Engine:
         self._paused: dict[str, float] = {}
         self._tried_pause: set[str] = set()
         self._inflight: list[_MediaCall] = []   # media calls running in the background
-        self._want_level: Optional[float] = None
+        self._want_level: float | None = None
 
         self._ducked: set[str] = set()          # music players whose volume we control
         self._originals: dict[str, float] = {}  # session key -> volume before ducking
@@ -101,16 +101,16 @@ class Engine:
         self._released: set[str] = set()        # sessions the user changed by hand
         self._factor = 1.0
         self._target = 1.0
-        self._fade: Optional[tuple] = None      # (from, to, t0, duration)
+        self._fade: tuple | None = None      # (from, to, t0, duration)
         self._reason: list[str] = []
 
         self._recovery_until = clock() + self.RECOVERY_WINDOW_S
         self._recovery_done = False
         self._last_status_check = -1e9
         self._pending_saved: dict = dict(store.current.pending_restore)
-        self._dbg_request: Optional[float] = None   # set by the settings window ("Copy debug info")
-        self._dbg: Optional[dict] = None
-        self.debug_result: Optional[str] = None
+        self._dbg_request: float | None = None   # set by the settings window ("Copy debug info")
+        self._dbg: dict | None = None
+        self.debug_result: str | None = None
 
     # ------------------------------------------------------------------ loop
     def run(self, stop: threading.Event) -> None:
@@ -221,6 +221,7 @@ class Engine:
     def _debug_text(self, d: dict, now: float) -> str:
         import platform
         import sys as _sys
+
         from .version import __version__
         secs = max(0.001, now - d["t0"])
         s = self.store.current

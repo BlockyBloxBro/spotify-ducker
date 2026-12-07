@@ -3,6 +3,6 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from ducker.icons import save_ico  # noqa: E402
+from ducker.icons import save_ico
 
 save_ico(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "app.ico"))

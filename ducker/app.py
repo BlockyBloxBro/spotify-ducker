@@ -6,10 +6,9 @@ import queue
 import sys
 import threading
 import tkinter as tk
-
-import customtkinter as ctk
 from datetime import datetime, timedelta
 
+import customtkinter as ctk
 import pystray
 from PIL import ImageTk
 
@@ -42,8 +41,8 @@ class App:
 
     # ------------------------------------------------------------- tray
     def _menu(self):
-        M, I = pystray.Menu, pystray.MenuItem
-        s = lambda: self.store.current  # noqa: E731
+        M, I = pystray.Menu, pystray.MenuItem  # noqa: E741
+        s = lambda: self.store.current
 
         def snooze(minutes):
             def go(icon, item):
