@@ -7,12 +7,21 @@ import json
 import os
 import sys
 import threading
+from dataclasses import fields
 from tkinter import filedialog, messagebox
 
 from . import log
 from .settings import ENGINE_FIELDS, Settings, normalize_name
 
 MODERN, CLASSIC = "modern", "classic"
+
+
+def settings_from_import(data) -> Settings:
+    """Settings from an exported file. Refuses any other JSON, which would otherwise reset everything."""
+    known = {f.name for f in fields(Settings)} - set(ENGINE_FIELDS)
+    if not isinstance(data, dict) or not known & set(data):
+        raise ValueError("it has none of Spotify Ducker's settings in it")
+    return Settings.from_dict(data)
 
 ABOUT_WHAT = (
     "Spotify Ducker sits in your system tray and listens to each app's level meter "
@@ -118,9 +127,7 @@ class SettingsActions:
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
-            if not isinstance(data, dict):
-                raise ValueError("not a settings file")
-            new = Settings.from_dict(data)
+            new = settings_from_import(data)
         except Exception as exc:
             messagebox.showerror("Import", f"That file couldn't be read as settings: {exc}", parent=self.win)
             return

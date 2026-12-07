@@ -160,13 +160,14 @@ def test_crash_recovery():
     eng, clock, spotify, chrome, store = make()
     chrome.level = 0.2
     run(eng, clock, 2)
-    assert store.current.pending_restore == {"Spotify": 0.8}
+    assert store.current.pending_restore == {"|Spotify": 0.8}
     # "crash": new engine, Spotify left at the lowered volume
     chrome.level = 0.0
     eng2 = Engine(store, FakeBackend(spotify, chrome), FakeMedia(), clock=clock,
                   wall=lambda: datetime(2026, 12, 4, 12, 0))
     run(eng2, clock, 1)
     assert abs(spotify.volume - 0.8) < 0.001 and store.current.pending_restore == {}
+    assert store.current.owed_volumes == []
 
 
 def test_call_during_video_upgrades_to_pause():
