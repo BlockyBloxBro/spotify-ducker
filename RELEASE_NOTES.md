@@ -11,6 +11,7 @@ What's new in 0.5.0 (security update):
 - Damaged settings reset only the broken part (the unreadable file is kept as `settings.json.bad`).
 - Linux: the single-instance lock no longer uses the shared /tmp folder, and the autostart entry is quoted correctly.
 - Release builds are locked down (read-only build permissions, pinned tools, security scans on every build).
+- Updates are now signed. From this version on, the app installs an update only if it carries the publisher's signature, so a stolen GitHub login can't push code to your PC.
 
 What's new in 0.4.3:
 - Really checks 30 times a second on Windows (it was about 21, because Windows rounded each short wait up to its 15.6 ms timer).

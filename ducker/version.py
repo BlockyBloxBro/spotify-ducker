@@ -10,4 +10,4 @@ yet (only the SHA-256 fingerprint is).
 """
 __version__ = "0.5.0"
 UPDATE_REPO = "BlockyBloxBro/spotify-ducker"
-UPDATE_PUBKEY = ""
+UPDATE_PUBKEY = "RWTaXw+hyA0W8ImrwBADDH9GMFkHT+fLhBjY+3cJ1PQbsJBS+gwIkHRw"   # AJ's minisign key, ID F0160DC8A10F5FDA

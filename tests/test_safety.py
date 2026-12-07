@@ -261,3 +261,9 @@ def test_lock_never_in_shared_tmp(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     assert system._lock_dir() == str(tmp_path / "SpotifyDucker")
     assert oct(os.stat(system._lock_dir()).st_mode & 0o777) == "0o700"
+
+
+def test_builtin_update_key_is_valid():
+    from ducker.version import UPDATE_PUBKEY
+    key_id, key = signing.parse_public_key(UPDATE_PUBKEY)
+    assert key_id[::-1].hex().upper() == "F0160DC8A10F5FDA" and len(key) == 32
