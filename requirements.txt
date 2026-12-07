@@ -3,6 +3,7 @@ psutil==7.2.2
 pystray==0.19.5
 pillow==13.0.0
 customtkinter==6.0.0
+cryptography==51.0.1   # checks the publisher's signature on updates (signing.py)
 
 # Windows
 pycaw==20260927; sys_platform == "win32"

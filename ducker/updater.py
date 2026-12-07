@@ -3,7 +3,8 @@
 It runs only when you press "Check for updates" in Settings. There are no automatic or
 background checks. It talks only to GitHub (api.github.com and GitHub's download servers)
 for the one repository in version.py, and it downloads only after you say yes. Every download
-is checked against the SHA-256 fingerprint published with the release before it is used.
+is checked against the SHA-256 fingerprint published with the release before it is used, and,
+once a publisher key is set in version.py, against the publisher's signature too (signing.py).
 
 The app ships as a folder (SpotifyDucker.exe, or SpotifyDucker on Linux, plus an _internal
 folder). An update is installed like this, with no admin rights:
@@ -28,16 +29,16 @@ import shutil
 import ssl
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.parse
 import urllib.request
-import tarfile
 import zipfile
 
 from . import log
 from .osal import EXE_NAME, IS_WINDOWS, RELEASE_ASSET
-from .version import UPDATE_REPO, __version__
+from .version import UPDATE_PUBKEY, UPDATE_REPO, __version__
 
 ZIP_ASSET = RELEASE_ASSET                 # SpotifyDucker-win64.zip or SpotifyDucker-linux-x64.tar.gz
 EXE_ASSET = "SpotifyDucker.exe"          # Windows single-file build, kept so 0.2.0 can update
@@ -66,7 +67,8 @@ def _get(url: str, max_bytes: int = 5 * 1024 * 1024) -> bytes:
         raise UpdateError(f"Refusing to contact {host or url}.")
     req = urllib.request.Request(url, headers={"User-Agent": "SpotifyDucker-update-check",
                                                "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT_S, context=ssl.create_default_context()) as r:
+    # Bandit B310 is a false positive here: only https:// URLs on ALLOWED_HOSTS get this far.
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S, context=ssl.create_default_context()) as r:  # nosec B310
         final = r.geturl()
         final_host = urllib.parse.urlparse(final).hostname or ""
         if not final.startswith("https://") or final_host not in ALLOWED_HOSTS:
@@ -95,6 +97,7 @@ def check() -> dict:
         "notes": (data.get("body") or "").strip()[:600],
         "zip_url": assets.get(ZIP_ASSET, ""),
         "zip_sha_url": assets.get(ZIP_ASSET + ".sha256", ""),
+        "zip_sig_url": assets.get(ZIP_ASSET + ".minisig", ""),
         "exe_url": assets.get(EXE_ASSET, ""),
         "exe_sha_url": assets.get(EXE_ASSET + ".sha256", ""),
     }
@@ -102,7 +105,7 @@ def check() -> dict:
     return info
 
 
-def _verified(url: str, sha_url: str) -> bytes:
+def _verified(url: str, sha_url: str, sig_url: str = "") -> bytes:
     if not url or not sha_url:
         raise UpdateError("That release is missing its download or SHA-256 file, so it won't be installed.")
     expected = _get(sha_url).decode("ascii", "replace").split()[0].strip().lower()
@@ -112,6 +115,16 @@ def _verified(url: str, sha_url: str) -> bytes:
     if hashlib.sha256(blob).hexdigest() != expected:
         log.write("Update download failed its SHA-256 check and was thrown away.")
         raise UpdateError("The download didn't match its SHA-256 fingerprint, so it was thrown away.")
+    if UPDATE_PUBKEY:
+        from .signing import SignatureError, verify
+        if not sig_url:
+            raise UpdateError("That release isn't signed by the publisher, so it won't be installed.")
+        try:
+            trusted = verify(blob, _get(sig_url).decode("utf-8", "replace"), UPDATE_PUBKEY)
+        except SignatureError as exc:
+            log.write(f"Update signature check failed: {exc}")
+            raise UpdateError(str(exc)) from exc
+        log.write(f"Update signature checked ({trusted}).")
     return blob
 
 
@@ -153,7 +166,8 @@ def _safe_extract(blob: bytes, dest: str) -> None:
         with zipfile.ZipFile(io.BytesIO(blob)) as z:
             for m in z.infolist():
                 _inside(root, dest, m.filename)
-            z.extractall(dest)
+            # Bandit B202 is a false positive: every entry was checked by _inside() above.
+            z.extractall(dest)  # nosec B202
         return
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as t:
         members = t.getmembers()
@@ -169,7 +183,7 @@ def _safe_extract(blob: bytes, dest: str) -> None:
 def download(info: dict) -> str:
     """Downloads and verifies the new version. Returns either the staged app (ready to install)
     or, when this copy can't update itself, the path of the saved archive."""
-    blob = _verified(info.get("zip_url", ""), info.get("zip_sha_url", ""))
+    blob = _verified(info.get("zip_url", ""), info.get("zip_sha_url", ""), info.get("zip_sig_url", ""))
     version = re.sub(r"[^0-9A-Za-z.\-]", "", info.get("version", "new"))
     if install_dir() is None:
         path = os.path.join(_downloads_dir(), ZIP_ASSET.replace("SpotifyDucker-", f"SpotifyDucker-{version}-"))
