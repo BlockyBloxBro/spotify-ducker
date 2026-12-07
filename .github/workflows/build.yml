@@ -9,6 +9,7 @@ name: Build and publish (Windows and Linux)
 on:
   push:
     branches: [main]
+  pull_request:          # build and test pull requests too (read-only; never publishes)
   workflow_dispatch:
 
 # Least privilege: every job can only read the repository. Only the publish job, which runs no
