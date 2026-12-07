@@ -400,6 +400,7 @@ class ClassicSettingsWindow(SettingsActions):
 
     def _snooze(self, minutes):
         if minutes is not None:
+            self._touched.add("snooze_until")
             self.s.snooze_until = ((datetime.now() + timedelta(minutes=minutes)).isoformat(timespec="seconds")
                                    if minutes else None)
         until = self.s.snoozed(datetime.now())
@@ -462,7 +463,7 @@ class ClassicSettingsWindow(SettingsActions):
                   "Settings and a small log are kept in your AppData folder.", style="Hint.TLabel",
                   wraplength=640).grid(row=11, column=0, columnspan=3, sticky="w", **PAD)
         row = ttk.Frame(f)
-        row.grid(row=12, column=0, columnspan=3, sticky="w", **PAD)
+        row.grid(row=13, column=0, columnspan=3, sticky="w", **PAD)
         ttk.Button(row, text="Reset to first-run...", command=self._reset_first_run).pack(side="left")
         ttk.Button(row, text="Uninstall...", command=self._uninstall).pack(side="left", padx=6)
         ttk.Label(row, text="Uninstall puts your music back, then removes everything.",
@@ -576,7 +577,7 @@ class ClassicSettingsWindow(SettingsActions):
         s.ui_style = self.ui_style.get()
         if self.strict is not None:
             s.linux_strict_meter = self.strict.get()
-        self.store.replace(s)
+        self.store.save_changes(s, self.base, self._touched)
         self.set_startup(self.startup.get())
         self.on_saved()
         self.close()

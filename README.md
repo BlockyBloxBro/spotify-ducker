@@ -38,7 +38,7 @@ tar -xzf SpotifyDucker-linux-x64.tar.gz
 
 The tray icon uses AppIndicator. On GNOME, install the "AppIndicator and KStatusNotifierItem Support" extension if the icon doesn't show. Differences from Windows:
 - Music is paused and resumed through MPRIS, the standard media controls that Spotify and most players support.
-- Settings and the log live in `~/.config/SpotifyDucker`. "Start at login" adds `~/.config/autostart/SpotifyDucker.desktop`.
+- Settings and the log live in `~/.config/SpotifyDucker`. "Start at login" adds `~/.config/autostart/spotify-ducker.desktop`.
 - The on/off hotkey is Windows-only. Use the tray menu instead.
 - Strict mode (Settings > Options) stops reading loudness entirely and counts an app as playing whenever its stream is running.
 

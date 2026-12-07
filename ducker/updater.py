@@ -61,18 +61,30 @@ def _parse(v: str) -> tuple:
     return nums + (0 if m.group(4).strip().startswith(("-", "a", "b", "rc")) else 1,)
 
 
+def _allowed(url: str) -> bool:
+    return url.startswith("https://") and (urllib.parse.urlparse(url).hostname or "") in ALLOWED_HOSTS
+
+
+class _SafeRedirects(urllib.request.HTTPRedirectHandler):
+    """Checks where a redirect goes BEFORE following it, so nothing but GitHub is ever contacted."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _allowed(newurl):
+            host = urllib.parse.urlparse(newurl).hostname or newurl
+            raise UpdateError(f"Download was redirected to an unexpected site ({host}).")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _get(url: str, max_bytes: int = 5 * 1024 * 1024) -> bytes:
-    host = urllib.parse.urlparse(url).hostname or ""
-    if not url.startswith("https://") or host not in ALLOWED_HOSTS:
-        raise UpdateError(f"Refusing to contact {host or url}.")
+    if not _allowed(url):
+        raise UpdateError(f"Refusing to contact {urllib.parse.urlparse(url).hostname or url}.")
     req = urllib.request.Request(url, headers={"User-Agent": "SpotifyDucker-update-check",
                                                "Accept": "application/vnd.github+json"})
-    # Bandit B310 is a false positive here: only https:// URLs on ALLOWED_HOSTS get this far.
-    with urllib.request.urlopen(req, timeout=TIMEOUT_S, context=ssl.create_default_context()) as r:  # nosec B310
-        final = r.geturl()
-        final_host = urllib.parse.urlparse(final).hostname or ""
-        if not final.startswith("https://") or final_host not in ALLOWED_HOSTS:
-            raise UpdateError(f"Download was redirected to an unexpected site ({final_host or final}).")
+    opener = urllib.request.build_opener(
+        _SafeRedirects, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    with opener.open(req, timeout=TIMEOUT_S) as r:
+        if not _allowed(r.geturl()):   # belt and braces: every hop was already checked above
+            raise UpdateError("Download was redirected to an unexpected site.")
         chunks, total = [], 0
         while True:
             chunk = r.read(1024 * 1024)

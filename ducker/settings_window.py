@@ -513,6 +513,7 @@ class SettingsWindow(SettingsActions):
         self._update_snooze()
 
     def _snooze(self, minutes):
+        self._touched.add("snooze_until")
         self.s.snooze_until = ((datetime.now() + timedelta(minutes=minutes)).isoformat(timespec="seconds")
                                if minutes else None)
         self._update_snooze()
@@ -719,7 +720,7 @@ class SettingsWindow(SettingsActions):
         s.ui_style = CLASSIC if self.ui_style.get() == "Classic" else MODERN
         if self.strict is not None:
             s.linux_strict_meter = self.strict.get()
-        self.store.replace(s)
+        self.store.save_changes(s, self.base, self._touched)
         self.set_startup(self.startup.get())
         self.on_saved()
         self.close()

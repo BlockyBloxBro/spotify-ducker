@@ -46,12 +46,9 @@ class MediaControl:
         return self._conn
 
     def _call(self, msg):
-        from jeepney import DBusErrorResponse
-        conn = self._connection()
-        reply = conn.send_and_get_reply(msg, timeout=3)
-        if isinstance(reply, DBusErrorResponse):
-            raise RuntimeError(reply)
-        return reply.body
+        from jeepney.wrappers import unwrap_msg
+        # An error reply comes back as an ordinary message; unwrap_msg turns it into an exception.
+        return unwrap_msg(self._connection().send_and_get_reply(msg, timeout=3))
 
     def _find(self, player: str):
         from jeepney import DBusAddress, new_method_call

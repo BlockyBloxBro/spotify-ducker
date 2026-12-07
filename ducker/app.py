@@ -18,6 +18,8 @@ from .settings import FADE, PAUSE, SettingsStore, app_folder
 
 
 class App:
+    MIXER_RETRY_S = 5
+
     def __init__(self):
         from . import osal
         self.win = osal
@@ -57,7 +59,7 @@ class App:
             I(lambda item: self.engine.status if self.engine else "Starting...", None, enabled=False),
             M.SEPARATOR,
             I(lambda item: f"On   ({s().hotkey})" if s().hotkey_enabled and self.win.HOTKEY_SUPPORTED else "On",
-              lambda icon, item: self.toggle(), checked=lambda item: s().enabled and not s().snooze_until),
+              lambda icon, item: self.toggle(), checked=lambda item: self._switched_on(s())),
             I("Quick levels...", lambda icon, item: self.ui.put("quick")),
             I("Snooze", M(
                 I("15 minutes", snooze(15)),
@@ -98,9 +100,14 @@ class App:
         except Exception as exc:
             log.write(f"Tray update failed: {exc!r}")
 
+    @staticmethod
+    def _switched_on(st) -> bool:
+        """What the tray's "On" shows, and what toggling it flips. A snooze that has run out doesn't count."""
+        return st.enabled and st.snoozed(datetime.now()) is None
+
     def toggle(self):
         def flip(st):
-            if st.enabled and not st.snoozed(datetime.now()):
+            if self._switched_on(st):
                 st.enabled = False
             else:
                 st.enabled, st.snooze_until = True, None
@@ -114,12 +121,16 @@ class App:
 
     # ------------------------------------------------------------ engine
     def _engine_thread(self):
-        try:
-            backend = self.win.make_audio_backend(self.store)
-        except Exception as exc:
-            log.write(f"Couldn't open the system mixer: {exc!r}")
-            self.engine_ready.set()
-            return
+        backend, last_error = None, ""
+        while backend is None:      # at sign-in the sound system may not be up yet, so keep trying
+            try:
+                backend = self.win.make_audio_backend(self.store)
+            except Exception as exc:
+                if repr(exc) != last_error:   # once per new error, not every few seconds
+                    last_error = repr(exc)
+                    log.write(f"Couldn't open the system mixer, will keep trying: {exc!r}")
+                if self.stop.wait(self.MIXER_RETRY_S):
+                    return
         from .media_worker import BackgroundMedia
         media = BackgroundMedia(self.win.make_media())   # play/pause never block the engine thread
         self.engine = Engine(self.store, backend, media, on_change=self._on_engine_change)
@@ -137,29 +148,44 @@ class App:
 
     # ---------------------------------------------------------------- ui
     def _pump(self):
-        try:
-            while True:
+        while True:
+            try:
                 msg = self.ui.get_nowait()
-                if msg == "settings":
-                    self._open_settings()
-                elif msg == "quick":
-                    self._open_quick()
-                elif msg == "activity":
-                    self._open_settings()
-                    self.settings_window.show_tab("activity")
-                elif msg == "toggle":
-                    self.toggle()
-                elif msg == "quit":
-                    self.quit()
-                    return
-                elif msg == "reset":
-                    self.reset_to_first_run()
-                elif msg == "uninstall":
-                    self.uninstall()
-                    return
-        except queue.Empty:
-            pass
+            except queue.Empty:
+                break
+            try:
+                if self._handle(msg):
+                    return          # quitting
+            except Exception as exc:   # one broken action must not take the whole tray menu (and Quit) with it
+                log.write(f"The '{msg}' action failed: {exc!r}")
         self.root.after(150, self._pump)
+
+    def _handle(self, msg) -> bool:
+        """Do what the tray menu or hotkey asked. Returns True when the app is quitting."""
+        if msg == "settings":
+            self._open_settings()
+        elif msg == "quick":
+            self._open_quick()
+        elif msg == "activity":
+            self._open_settings()
+            self.settings_window.show_tab("activity")
+        elif msg == "toggle":
+            self.toggle()
+        elif msg == "quit":
+            try:
+                self.quit()
+            finally:
+                self.root.quit()   # whatever went wrong, don't leave it running without a tray icon
+            return True
+        elif msg == "reset":
+            self.reset_to_first_run()
+        elif msg == "uninstall":
+            try:
+                self.uninstall()
+            finally:
+                self.root.quit()
+            return True
+        return False
 
     def _classic(self):
         return self.store.current.ui_style == "classic"
@@ -243,22 +269,24 @@ class App:
         log.disable()
         failed = uninstall.remove_user_data(self.win.set_start_with_windows)
         folder = uninstall.program_folder()
-        if folder:
+        # Windows can't delete a running .exe, so a helper does it once we're gone. It waits only so long,
+        # so start it after the message is closed, however long that stays on screen.
+        later = bool(folder) and self.win.IS_WINDOWS
+        if folder and not later:
             failed += uninstall.remove_program_files(folder)
-        if failed:
-            text = ("Spotify Ducker has been removed, except for these, which you can delete yourself:\n\n"
-                    + "\n".join(failed))
-        else:
-            text = "Spotify Ducker has been removed from this PC, including its settings."
-            if folder and self.win.IS_WINDOWS:
-                text += "\n\nThe program files will disappear a moment after this message closes."
-            else:
-                text += "\n\nYou ran it from source code, so that folder was left as it is."
-        try:
-            messagebox.showinfo("Spotify Ducker", text)
-        except Exception:
-            pass
+        self._tell(messagebox.showinfo, uninstall.finished_message(failed, folder, later))
+        if folder and later:
+            failed = uninstall.remove_program_files(folder)
+            if failed:
+                self._tell(messagebox.showwarning, "Please delete this yourself:\n\n" + "\n".join(failed))
         self.root.quit()
+
+    @staticmethod
+    def _tell(show, text):
+        try:
+            show("Spotify Ducker", text)
+        except Exception as exc:
+            log.write(f"Couldn't show a message: {exc!r}")
 
     def quit(self):
         self._shutdown()

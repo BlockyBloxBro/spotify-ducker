@@ -152,14 +152,14 @@ class FirstRunSetup:
     def __init__(self, root, store, set_startup, on_done, icon_image=None):
         T.apply()
         self.store, self.set_startup, self.on_done = store, set_startup, on_done
-        self.s = store.copy()
+        self.s, self.base = store.copy(), store.copy()
         self.win = ctk.CTkToplevel(root)
         self.win.title("Welcome to Spotify Ducker")
         self.win.geometry("560x470")
         self.win.resizable(False, False)
         if icon_image is not None:
             self.win.after(250, lambda: self.win.iconphoto(False, icon_image))
-        self.win.protocol("WM_DELETE_WINDOW", self.finish)
+        self.win.protocol("WM_DELETE_WINDOW", self.dismiss)
 
         top = ctk.CTkFrame(self.win, fg_color="transparent")
         top.pack(fill="x", padx=24, pady=(20, 0))
@@ -262,6 +262,16 @@ class FirstRunSetup:
     def finish(self):
         _finish_setup(self, FADE if self.mode.get() == "Lower the music" else PAUSE)
 
+    def dismiss(self):
+        _dismiss_setup(self)
+
+
+def _dismiss_setup(w):
+    """Closed with the X: don't ask again, but change nothing else. In particular, starting at sign-in is
+    only ever turned on by pressing Finish."""
+    w.store.update(lambda s: setattr(s, "setup_done", True))
+    _close_setup(w)
+
 
 def _finish_setup(w, mode):
     s = w.s
@@ -270,8 +280,12 @@ def _finish_setup(w, mode):
     chosen = [proc for _, proc in KNOWN_PLAYERS if w.players[proc].get()] + w.extra_players
     s.music_players = chosen or ["Spotify"]
     s.setup_done = True
-    w.store.replace(s)
+    w.store.save_changes(s, w.base)
     w.set_startup(bool(w.startup.get()))
+    _close_setup(w)
+
+
+def _close_setup(w):
     try:
         w.win.destroy()
     except Exception:
@@ -340,7 +354,7 @@ class ClassicFirstRunSetup:
 
         from .classic_window import classic_style
         self.store, self.set_startup, self.on_done = store, set_startup, on_done
-        self.s = store.copy()
+        self.s, self.base = store.copy(), store.copy()
         self.win = tk.Toplevel(root)
         self.win.title("Welcome to Spotify Ducker")
         self.win.geometry("480x380")
@@ -348,7 +362,7 @@ class ClassicFirstRunSetup:
         self.win.configure(background="#dcdad5")
         if icon_image is not None:
             self.win.iconphoto(False, icon_image)
-        self.win.protocol("WM_DELETE_WINDOW", self.finish)
+        self.win.protocol("WM_DELETE_WINDOW", self.dismiss)
         classic_style(self.win)
         self.tk, self.ttk = tk, ttk
 
@@ -415,3 +429,6 @@ class ClassicFirstRunSetup:
 
     def finish(self):
         _finish_setup(self, self.mode.get())
+
+    def dismiss(self):
+        _dismiss_setup(self)

@@ -10,7 +10,7 @@ import threading
 from tkinter import filedialog, messagebox
 
 from . import log
-from .settings import Settings, normalize_name
+from .settings import ENGINE_FIELDS, Settings, normalize_name
 
 MODERN, CLASSIC = "modern", "classic"
 
@@ -57,6 +57,8 @@ class SettingsActions:
     # ------------------------------------------------------------ undo
     def _init_history(self):
         self._history: list[tuple] = []
+        self.base = copy.deepcopy(self.s)      # what this window started from (see SettingsStore.save_changes)
+        self._touched: set[str] = set()        # fields to save even if they look unchanged
 
     def _push(self):
         """Remember the lists before a change, so Undo can put them back."""
@@ -99,8 +101,8 @@ class SettingsActions:
         if not path:
             return
         data = json.loads(self.store.copy().to_json())
-        data.pop("pending_restore", None)
-        data.pop("snooze_until", None)
+        for name in (*ENGINE_FIELDS, "snooze_until"):
+            data.pop(name, None)
         try:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
@@ -279,9 +281,11 @@ class SettingsActions:
             if err is not None:
                 self._set_update_status(f"Update stopped: {err}")
                 return
-            if updater.can_self_install(path) and self.request_quit and messagebox.askyesno(
-                    "Ready to install", "Downloaded and verified. Restart Spotify Ducker now to finish?",
-                    parent=self.win):
+            if updater.can_self_install(path) and self.request_quit:
+                if not messagebox.askyesno("Ready to install", "Downloaded and verified. Restart Spotify "
+                                           "Ducker now to finish?", parent=self.win):
+                    self._set_update_status("Not installed. Check for updates again when you're ready.")
+                    return
                 try:
                     updater.install_and_restart(path)
                     self.request_quit()
