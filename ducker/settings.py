@@ -262,6 +262,7 @@ class SettingsStore:
     def __init__(self, path: str | None = None):
         self.path = path or settings_path()
         self._lock = threading.Lock()
+        self.read_only = False   # set while uninstalling: nothing is written to disk any more
         self.current = self._load()
 
     def _load(self) -> Settings:
@@ -302,6 +303,8 @@ class SettingsStore:
             self._save_locked()
 
     def _save_locked(self) -> None:
+        if self.read_only:
+            return
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             tmp = self.path + ".tmp"

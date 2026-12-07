@@ -589,6 +589,17 @@ class SettingsWindow(SettingsActions):
         r = self._row(c)
         T.ghost_button(c, "Open settings folder", self._open_folder).grid(row=r, column=0, sticky="w", padx=18, pady=(10, 16))
 
+        c = self._card(page, "Start over or remove",
+                       "Reset brings back the first-run setup with default settings. Uninstall puts your "
+                       "music back, then removes the app, its settings, its log and its startup entry.")
+        r = self._row(c)
+        box = ctk.CTkFrame(c, fg_color="transparent")
+        box.grid(row=r, column=0, columnspan=3, sticky="w", padx=18, pady=(10, 16))
+        T.ghost_button(box, "Reset to first-run...", self._reset_first_run, width=160).pack(side="left")
+        ctk.CTkButton(box, text="Uninstall...", command=self._uninstall, width=120,
+                      fg_color=("#c0392b", "#a93226"), hover_color=("#a93226", "#922b21"),
+                      text_color="#ffffff").pack(side="left", padx=8)
+
     def _fill_players(self):
         self._clear_rows(self.players_card, self._players_first)
         self._chip_list(self.players_card, self.s.music_players, self._fill_players)

@@ -461,6 +461,12 @@ class ClassicSettingsWindow(SettingsActions):
         ttk.Label(f, text="Privacy: offline except the update button, never records audio, needs no admin rights. "
                   "Settings and a small log are kept in your AppData folder.", style="Hint.TLabel",
                   wraplength=640).grid(row=11, column=0, columnspan=3, sticky="w", **PAD)
+        row = ttk.Frame(f)
+        row.grid(row=12, column=0, columnspan=3, sticky="w", **PAD)
+        ttk.Button(row, text="Reset to first-run...", command=self._reset_first_run).pack(side="left")
+        ttk.Button(row, text="Uninstall...", command=self._uninstall).pack(side="left", padx=6)
+        ttk.Label(row, text="Uninstall puts your music back, then removes everything.",
+                  style="Hint.TLabel").pack(side="left", padx=6)
         f.columnconfigure(1, weight=1)
         f.rowconfigure(6, weight=1)
 

@@ -152,6 +152,11 @@ class App:
                 elif msg == "quit":
                     self.quit()
                     return
+                elif msg == "reset":
+                    self.reset_to_first_run()
+                elif msg == "uninstall":
+                    self.uninstall()
+                    return
         except queue.Empty:
             pass
         self.root.after(150, self._pump)
@@ -203,8 +208,63 @@ class App:
             request_quit=lambda: self.ui.put("quit"),
         )
         self.settings_window.get_engine = lambda: self.engine
+        self.settings_window.request_reset = lambda: self.ui.put("reset")
+        self.settings_window.request_uninstall = lambda: self.ui.put("uninstall")
+
+    def _close_windows(self):
+        for w in (self.settings_window, self.quick):
+            try:
+                if w is not None:
+                    w.win.destroy()
+            except Exception:
+                pass
+        self.settings_window = self.quick = None
+
+    def reset_to_first_run(self):
+        """Forget every setting, the activity log and the startup entry, then show first-run setup again."""
+        from . import uninstall
+        from .settings import Settings
+        self._close_windows()
+        failed = uninstall.remove_user_data(self.win.set_start_with_windows, include_cache=False)
+        self.store.replace(Settings())   # keeps any "put the music back" note the engine still needs
+        log.write("Reset to first-run settings." + (f" Couldn't remove: {'; '.join(failed)}" if failed else ""))
+        self._apply_hotkey()
+        self.root.after(300, self._open_setup)
+
+    def uninstall(self):
+        """Put the music back, stop, then remove everything the app put on this PC."""
+        from tkinter import messagebox
+
+        from . import uninstall
+        log.write("Uninstalling: putting the music back, then removing the app's files.")
+        self._close_windows()
+        self._shutdown()
+        self.store.read_only = True     # nothing may recreate the settings file from here on
+        log.disable()
+        failed = uninstall.remove_user_data(self.win.set_start_with_windows)
+        folder = uninstall.program_folder()
+        if folder:
+            failed += uninstall.remove_program_files(folder)
+        if failed:
+            text = ("Spotify Ducker has been removed, except for these, which you can delete yourself:\n\n"
+                    + "\n".join(failed))
+        else:
+            text = "Spotify Ducker has been removed from this PC, including its settings."
+            if folder and self.win.IS_WINDOWS:
+                text += "\n\nThe program files will disappear a moment after this message closes."
+            else:
+                text += "\n\nYou ran it from source code, so that folder was left as it is."
+        try:
+            messagebox.showinfo("Spotify Ducker", text)
+        except Exception:
+            pass
+        self.root.quit()
 
     def quit(self):
+        self._shutdown()
+        self.root.quit()
+
+    def _shutdown(self):
         log.write("Quitting; putting the music back.")
         self.stop.set()
         if self.hotkey:
@@ -215,7 +275,6 @@ class App:
             self.icon.stop()
         except Exception:
             pass
-        self.root.quit()
 
     def run(self):
         log.write("Started.")
