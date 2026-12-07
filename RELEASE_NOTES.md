@@ -4,6 +4,17 @@ Each download has a `.sha256` fingerprint next to it.
 
 Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
 
+What's new in 0.6.3 (bug fixes):
+- If you remove a music player from your list while it's lowered or paused, it gets its volume back (or starts playing again) instead of staying quiet.
+- A second music player that starts while the music is lowered or paused is now lowered or paused too.
+- If settings can't be saved, the app tries again and then tells you, instead of silently losing your changes.
+- If another app already uses your on/off hotkey, quitting can no longer affect another program.
+- "Turn back on" in Settings also switches the app on if it was turned off.
+- Settings files saved as "UTF-8 with BOM" (some Windows editors do this) load correctly.
+- Undo covers a click on a rule's slider; closing Quick levels with the X keeps the level you just set; Classic "Make a rule" no longer replaces an existing rule.
+- Uninstalling the single-file .exe now removes it.
+- Linux: "Ignore system sounds" works, and the test sound and the app right after an update work in the packaged version.
+
 What's new in 0.6.2 (bug fixes):
 - After a crash or an unexpected shutdown while the music was lowered, your music player gets its normal volume back whenever you next open it, on every output device. Before, this only worked if it opened within a minute.
 - If the music can't be paused while it's fading back up, it's lowered instead of playing at full volume over your call.
