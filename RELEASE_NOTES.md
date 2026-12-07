@@ -4,6 +4,19 @@ Each download has a `.sha256` fingerprint next to it.
 
 Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
 
+What's new in 0.6.1 (bug fixes):
+- After you move your music player's volume yourself while it's lowered, the next sound lowers it again. Before, it stopped working until you restarted the app.
+- If your music player closes, or your headphones are unplugged, while the music is lowered, it comes back at its normal volume instead of staying quiet.
+- If a call ends while a game is still playing, the music comes back at the game's lowered level instead of staying paused.
+- Closing the first-run setup with X keeps the defaults and no longer turns on Start with Windows.
+- Saving Settings no longer undoes changes you made from the tray menu while the window was open.
+- After a snooze runs out, the tray's "On" shows correctly, so clicking it no longer turns the app off.
+- One failing tray action can no longer break Settings, Quit or the hotkey.
+- Windows uninstall removes the program files however long you leave the last message open.
+- Update downloads are checked before following each redirect, so nothing but GitHub is ever contacted.
+- Linux: reconnects after PipeWire or PulseAudio restarts, lowers streams set above 100%, and lowers the music if a player refuses to pause.
+- Builds now audit every installed package for known security flaws.
+
 What's new in 0.6.0:
 - **Uninstall** button (Settings > Options): puts your music back, then removes the app, its settings, its activity log, its update cache and its Start with Windows entry, so a fresh download starts with the first-run setup again. No admin rights needed.
 - **Reset to first-run** button next to it: keeps the app but puts every setting back to default and opens the first-run setup again.
