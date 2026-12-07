@@ -15,8 +15,9 @@ if not exist .venv py -3.12 -m venv .venv || py -3 -m venv .venv
 call .venv\Scripts\activate.bat
 
 echo [2/3] Installing libraries ...
-python -m pip install --upgrade pip >nul
-pip install -r requirements-build.txt || goto :fail
+rem Exact versions, each checked against its SHA-256 (see locks\ and tools\update-locks.sh).
+python -m pip install -q --require-hashes --no-deps -r locks\pip.txt || goto :fail
+pip install --require-hashes --no-deps --only-binary :all: -r locks\build-windows.txt || goto :fail
 
 echo [3/3] Building the .exe ...
 pyinstaller --noconfirm --clean --onedir --windowed ^

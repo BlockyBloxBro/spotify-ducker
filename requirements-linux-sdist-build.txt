@@ -1,0 +1,7 @@
+# Build tools for the two Linux libraries that only come as source (pycairo, PyGObject).
+# Installed first, with hashes, so the source builds never download anything unchecked.
+meson-python
+meson
+ninja
+patchelf
+pycairo==1.29.2
