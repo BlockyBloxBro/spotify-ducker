@@ -330,6 +330,11 @@ class ClassicSettingsWindow(SettingsActions):
         if name:
             self.sub_nb.select(0)
             self.rule_app.set(name)
+            existing = self.s.rule_for(name)
+            if existing is not None:   # already has a rule: show it rather than overwrite it
+                self.rules_tv.selection_set(existing.app.lower())
+                self.rules_tv.see(existing.app.lower())
+                return
             self._apply_rule()
 
     def _game_from_live(self):
@@ -403,6 +408,9 @@ class ClassicSettingsWindow(SettingsActions):
             self._touched.add("snooze_until")
             self.s.snooze_until = ((datetime.now() + timedelta(minutes=minutes)).isoformat(timespec="seconds")
                                    if minutes else None)
+            if not minutes:   # "Turn back on" also undoes switching it off from the tray or hotkey
+                self.s.enabled = True
+                self._touched.add("enabled")
         until = self.s.snoozed(datetime.now())
         self.snooze_var.set(f"Snoozed until {until:%H:%M} (saved when you press Save)." if until
                             else "Not snoozed. The tray menu and the hotkey can also snooze or turn it off.")

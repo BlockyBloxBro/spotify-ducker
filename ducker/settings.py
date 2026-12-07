@@ -283,6 +283,8 @@ class SettingsStore:
         self._lock = threading.Lock()
         self.read_only = False   # set while uninstalling: nothing is written to disk any more
         self.hold_saves = False  # the file exists but couldn't be opened: never overwrite it with defaults
+        self.on_error = None     # called with a message when settings can't be saved (the app shows it once)
+        self._error_shown = False
         self.current = self._load()
 
     LOAD_TRIES = 5
@@ -291,7 +293,7 @@ class SettingsStore:
     def _load(self) -> Settings:
         for attempt in range(self.LOAD_TRIES):
             try:
-                with open(self.path, encoding="utf-8") as f:
+                with open(self.path, encoding="utf-8-sig") as f:   # -sig: Notepad may add a BOM
                     text = f.read()
                 break
             except FileNotFoundError:
@@ -353,17 +355,44 @@ class SettingsStore:
             self.current = s
             self._save_locked()
 
+    SAVE_TRIES = 3
+    SAVE_RETRY_S = 0.2
+
     def _save_locked(self) -> None:
-        if self.read_only or self.hold_saves:
+        if self.read_only:
             return
+        if self.hold_saves:
+            self._report("Spotify Ducker couldn't open its settings file when it started, so it's using the "
+                         "default settings and won't save changes until you restart it. Your saved settings "
+                         "are untouched.")
+            return
+        for attempt in range(self.SAVE_TRIES):
+            try:
+                os.makedirs(os.path.dirname(self.path), exist_ok=True)
+                tmp = self.path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(self.current.to_json())
+                    f.flush()
+                    os.fsync(f.fileno())   # on disk before it replaces the old file (power cuts)
+                os.replace(tmp, self.path)
+                self._error_shown = False   # working again: report the next problem too
+                return
+            except Exception as exc:   # often just locked for a moment (antivirus, backup, sync)
+                if isinstance(exc, OSError) and attempt < self.SAVE_TRIES - 1:
+                    time.sleep(self.SAVE_RETRY_S)
+                    continue
+                from . import log
+                log.write(f"Could not save settings: {exc!r}")
+                self._report(f"Spotify Ducker couldn't save your settings ({getattr(exc, 'strerror', None) or exc}). "
+                             f"Your latest changes may be lost when it closes.\n\n{self.path}")
+
+    def _report(self, text: str) -> None:
+        """Tell the user once (until a save works again), not on every save."""
+        if self._error_shown or self.on_error is None:
+            return
+        self._error_shown = True
         try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(self.current.to_json())
-                f.flush()
-                os.fsync(f.fileno())   # on disk before it replaces the old file (power cuts)
-            os.replace(tmp, self.path)
+            self.on_error(text)
         except Exception as exc:
             from . import log
-            log.write(f"Could not save settings: {exc}")
+            log.write(f"Couldn't report a settings problem: {exc!r}")

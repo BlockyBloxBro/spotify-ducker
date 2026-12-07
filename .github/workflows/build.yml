@@ -225,12 +225,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          # Lists drafts too, so an unsigned draft isn't created twice.
-          if gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '.[].tag_name' \
-              | grep -qxF "v$VERSION"; then
-            echo "new=false" >> "$GITHUB_OUTPUT"; echo "Already released."
+          # Published: leave it alone. A DRAFT for this version was built from an older commit (fixes
+          # were merged after it was made), so delete it and build a fresh one: otherwise AJ could sign
+          # the old files. Any .minisig already uploaded to it goes too, since it would be for old files.
+          found=$(gh api "repos/${{ github.repository }}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"v$VERSION\") | \"\(.id) \(.draft)\"")
+          if [ -z "$found" ]; then
+            echo "new=true" >> "$GITHUB_OUTPUT"; echo "New version: will create a draft."
+          elif echo "$found" | grep -q " false$"; then
+            echo "new=false" >> "$GITHUB_OUTPUT"; echo "Already published."
           else
-            echo "new=true" >> "$GITHUB_OUTPUT"; echo "New version: will publish."
+            for id in $(echo "$found" | cut -d' ' -f1); do
+              echo "Replacing the old draft (release $id) with this build."
+              gh api -X DELETE "repos/${{ github.repository }}/releases/$id"
+            done
+            echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0

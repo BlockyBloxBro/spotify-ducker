@@ -232,6 +232,7 @@ def test_uninstall_reports_a_startup_entry_it_could_not_remove(monkeypatch, tmp_
 
 def test_programs_we_start_get_the_system_library_path(monkeypatch):
     system = _linux_system(monkeypatch)
+    monkeypatch.setattr(sys, "platform", "linux")   # the CI also runs this on Windows
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/SpotifyDucker/_internal")
     monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/lib/custom")

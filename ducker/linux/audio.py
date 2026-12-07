@@ -26,10 +26,19 @@ RECONNECT_S = 5.0        # how often to try again after the sound server goes aw
 VOLUME_CACHE_S = 0.015   # one PulseAudio volume read per stream per check, not two or three
 
 
+SYSTEM_ROLES = ("event", "a11y")   # notification and alert sounds, screen reader
+
+
+def _is_system_sound(proplist) -> bool:
+    """Linux has no "system sounds" session like Windows. Desktop event sounds (notifications, the
+    bell) are tagged with media.role=event, and screen readers with a11y."""
+    return proplist.get("media.role") in SYSTEM_ROLES
+
+
 class Session:
-    def __init__(self, backend, index, key, name, exe_path, corked):
+    def __init__(self, backend, index, key, name, exe_path, corked, is_system=False):
         self._b, self.index, self.key = backend, index, key
-        self.name, self.exe_path, self.is_system = name, exe_path, False
+        self.name, self.exe_path, self.is_system = name, exe_path, is_system
         self.corked = corked
         self._vol, self._vol_at = None, -1.0
 
@@ -195,7 +204,7 @@ class AudioBackend:
                 self._close_meter(si.index)
             if not self.strict and si.index not in self._streams:
                 self._open_meter(si)
-            out.append(Session(self, si.index, f"pa|{si.index}", name, exe, bool(si.corked)))
+            out.append(Session(self, si.index, f"pa|{si.index}", name, exe, bool(si.corked), _is_system_sound(p)))
         for idx in [i for i in self._streams if i not in live or self.strict]:
             self._close_meter(idx)
         return out

@@ -55,15 +55,29 @@ def program_folder() -> str | None:
     if not getattr(sys, "frozen", False):
         return None
     d = os.path.dirname(os.path.abspath(sys.executable))
-    if not os.path.isdir(os.path.join(d, "_internal")):
-        return None   # not the layout we ship: don't guess
-    return d
+    if os.path.isdir(os.path.join(d, "_internal")) or _is_single_file():
+        return d
+    return None   # not a layout we ship: don't guess
+
+
+def _is_single_file() -> bool:
+    """The single-file .exe (kept for 0.2.0 updates) unpacks itself into a temporary folder elsewhere."""
+    unpacked = getattr(sys, "_MEIPASS", None)
+    if not unpacked:
+        return False
+    here = os.path.normcase(os.path.dirname(os.path.abspath(sys.executable)))
+    return not os.path.normcase(os.path.abspath(unpacked)).startswith(here + os.sep)
 
 
 def program_items(folder: str) -> list[str]:
     """Exactly the files and folders the app ships with, plus update leftovers."""
     names = [EXE_NAME, "_internal"]
     names += [n + suffix for n in (EXE_NAME, "_internal") for suffix in (".old", ".new")]
+    if getattr(sys, "frozen", False):
+        own = os.path.basename(sys.executable)   # a download may be renamed, e.g. "SpotifyDucker (1).exe"
+        if os.path.normcase(os.path.dirname(os.path.abspath(sys.executable))) == os.path.normcase(
+                os.path.abspath(folder)) and own not in names:
+            names.append(own)
     return [os.path.join(folder, n) for n in names if os.path.lexists(os.path.join(folder, n))]
 
 

@@ -277,7 +277,12 @@ class SettingsWindow(SettingsActions):
                 return "-"
             return f"{rule.level}%" if rule.level is not None else f"Main ({self.s.duck_level}%)"
 
+        dragging = {"pushed": False}
+
         def on_level(v):
+            if not dragging["pushed"]:   # remember the rules BEFORE the first change of this click or drag
+                self._push()
+                dragging["pushed"] = True
             rule.level = int(round(v))
             if rule.action == DEFAULT:
                 rule.action = FADE
@@ -295,7 +300,7 @@ class SettingsWindow(SettingsActions):
             row=0, column=1, padx=6)
         slider.set(rule.level if rule.level is not None else self.s.duck_level)
         slider.configure(command=on_level)
-        slider.bind("<ButtonPress-1>", lambda e: self._push(), add="+")
+        slider.bind("<ButtonRelease-1>", lambda e: dragging.update(pushed=False), add="+")
         slider.grid(row=0, column=2, sticky="ew", padx=6)
         level_lbl.grid(row=0, column=3, padx=6)
         ctk.CTkButton(row, text="Remove", width=70, fg_color="transparent", hover_color=("#fde8e7", "#3a2226"),
@@ -516,6 +521,9 @@ class SettingsWindow(SettingsActions):
         self._touched.add("snooze_until")
         self.s.snooze_until = ((datetime.now() + timedelta(minutes=minutes)).isoformat(timespec="seconds")
                                if minutes else None)
+        if not minutes:   # "Turn back on" also undoes switching it off from the tray or hotkey
+            self.s.enabled = True
+            self._touched.add("enabled")
         self._update_snooze()
 
     def _update_snooze(self):

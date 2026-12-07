@@ -37,6 +37,7 @@ import urllib.request
 import zipfile
 
 from . import log
+from .childenv import system_library_path
 from .osal import EXE_NAME, IS_WINDOWS, RELEASE_ASSET
 from .version import UPDATE_PUBKEY, UPDATE_REPO, __version__
 
@@ -230,6 +231,7 @@ def _clean_env() -> dict:
     packaged (PyInstaller) app can reuse the OLD copy's unpacked files and run the old code."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEIPASS"))}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    system_library_path(env)   # Linux: not our bundled libraries
     return env
 
 

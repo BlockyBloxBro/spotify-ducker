@@ -66,6 +66,7 @@ class Hotkey:
         self.ok = bool(user32.RegisterHotKey(None, 1, mods | MOD_NOREPEAT, vk))
         if not self.ok:
             log.write(f"Hotkey '{self.text}' is already used by another app.")
+            self._tid = None   # this thread ends now; Windows may give its ID to another program's thread
         ready.set()
         if not self.ok:
             return
