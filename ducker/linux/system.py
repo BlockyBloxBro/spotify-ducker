@@ -55,14 +55,20 @@ def _desktop_quote(arg: str) -> str:
 def _launch_command() -> str:
     if getattr(sys, "frozen", False):
         return _desktop_quote(sys.executable)
-    return f"{_desktop_quote(sys.executable)} -m ducker"
+    # From source, "-m ducker" only works inside the project folder, and autostart runs elsewhere.
+    return f"{_desktop_quote(sys.executable)} {_desktop_quote(_run_script())}"
+
+
+def _run_script() -> str:
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "run.pyw")
 
 
 def get_start_with_windows() -> bool:   # same name as on Windows: "start at login"
     return os.path.exists(AUTOSTART)
 
 
-def set_start_with_windows(on: bool) -> None:
+def set_start_with_windows(on: bool) -> bool:
+    """Returns False if it couldn't be changed (already logged)."""
     try:
         if on:
             os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
@@ -74,11 +80,27 @@ def set_start_with_windows(on: bool) -> None:
             os.remove(AUTOSTART)
     except OSError as exc:
         log.write(f"Couldn't change start at login: {exc!r}")
+        return False
+    return True
+
+
+def _child_env() -> dict:
+    """The environment for programs we start (xdg-open, the sound player). The packaged app points
+    LD_LIBRARY_PATH at its own bundled libraries; other programs must get the system's back, or they
+    can load the wrong library versions and fail. PyInstaller keeps the original in *_ORIG."""
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False):
+        orig = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if orig is not None:
+            env["LD_LIBRARY_PATH"] = orig
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    return env
 
 
 def open_path(path: str) -> None:
     try:
-        subprocess.Popen(["xdg-open", path])
+        subprocess.Popen(["xdg-open", path], env=_child_env())
     except Exception as exc:
         log.write(f"Couldn't open {path}: {exc!r}")
 
@@ -95,7 +117,7 @@ def play_wav_bytes(data: bytes, timeout_s: float = PLAYER_TIMEOUT_S) -> None:
         for player in ("pw-play", "paplay", "aplay"):
             if shutil.which(player):
                 try:
-                    subprocess.run([player, path], check=False, timeout=timeout_s)   # kills it on timeout
+                    subprocess.run([player, path], check=False, timeout=timeout_s, env=_child_env())   # kills it on timeout
                 except subprocess.TimeoutExpired:
                     log.write(f"{player} got stuck playing the test sound; stopped it.")
                 return

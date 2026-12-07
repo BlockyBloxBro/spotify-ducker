@@ -80,7 +80,8 @@ def remove_user_data(set_startup=None, include_cache: bool = True) -> list[str]:
     failed = []
     if set_startup is not None:
         try:
-            set_startup(False)
+            if set_startup(False) is False:   # it logs and returns False rather than raising
+                failed.append("start-at-sign-in entry (couldn't be removed)")
         except Exception as exc:
             failed.append(f"start-at-sign-in entry ({exc})")
     for folder in data_folders() if include_cache else [app_folder()]:

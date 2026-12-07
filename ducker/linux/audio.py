@@ -85,6 +85,7 @@ class AudioBackend:
         self._streams: dict[int, object] = {}   # sink input index -> pa_stream (peak meter)
         self._peaks: dict[int, float] = {}
         self._callbacks = {}                     # keep ctypes callbacks alive
+        self._meter_sink: dict[int, int] = {}    # sink input index -> the sink its meter listens to
         self._down = False                       # the sound server went away; trying to reconnect
         self._retry_at = 0.0
         # The peak meter needs two private pulsectl internals (pinned in requirements.txt). If a
@@ -134,17 +135,19 @@ class AudioBackend:
             return
         self._streams[idx] = s
         self._callbacks[idx] = read_cb
+        self._meter_sink[idx] = si.sink
 
     def _close_meter(self, idx) -> None:
         s = self._streams.pop(idx, None)
-        self._callbacks.pop(idx, None)
         self._peaks.pop(idx, None)
+        self._meter_sink.pop(idx, None)
         if s is not None:
             try:
                 c.pa.stream_disconnect(s)
             except Exception as exc:
                 log.write(f"Closing a peak meter failed: {exc!r}")
             c.pa.stream_unref(s)
+        self._callbacks.pop(idx, None)   # only now: the stream must never call a freed callback
 
     def pump(self) -> None:
         """Let PulseAudio deliver queued meter readings (called every engine tick)."""
@@ -187,6 +190,9 @@ class AudioBackend:
                 except OSError:
                     exe = ""
             live.add(si.index)
+            if si.index in self._streams and self._meter_sink.get(si.index) != si.sink:
+                # Moved to other speakers or headphones: the meter listened to the old ones and went quiet.
+                self._close_meter(si.index)
             if not self.strict and si.index not in self._streams:
                 self._open_meter(si)
             out.append(Session(self, si.index, f"pa|{si.index}", name, exe, bool(si.corked)))

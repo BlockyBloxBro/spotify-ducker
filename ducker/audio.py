@@ -155,6 +155,7 @@ class AudioBackend:
     debug_output_level = output_level
 
     def _refresh_devices(self):
+        self._out_meter = None   # the default speakers may have changed; reopen on next use
         managers = []
         try:
             coll = self._enum.EnumAudioEndpoints(E_RENDER, DEVICE_STATE_ACTIVE)

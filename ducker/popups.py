@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from tkinter import filedialog
 
 import customtkinter as ctk
@@ -9,6 +10,8 @@ import customtkinter as ctk
 from . import ui_theme as T
 from .osal import STARTUP_LABEL
 from .settings import FADE, IGNORE, PAUSE, AppRule, normalize_name
+
+BROWSE_LABEL = "Another app... (browse for .exe)" if sys.platform == "win32" else "Another app... (browse)"
 
 MAIN = "All other apps (main level)"
 GAMES = "Games"
@@ -113,9 +116,12 @@ class QuickLevels:
             self.win.after_cancel(self._save_job)
         self._save_job = self.win.after(300, self._save)
 
+    def _level(self) -> int:
+        return int(round(self.slider.get()))
+
     def _save(self):
         self._save_job = None
-        level, t = int(round(self.slider.get())), self.target.get()
+        level, t = self._level(), self.target.get()
 
         def apply(s):
             if t == MAIN:
@@ -239,12 +245,10 @@ class FirstRunSetup:
             ctk.CTkCheckBox(self.body, text=label, variable=self.players[proc]).pack(anchor="w", padx=20, pady=5)
         for extra in self.extra_players:
             ctk.CTkLabel(self.body, text=f"+ {extra}", anchor="w").pack(anchor="w", padx=24, pady=2)
-        T.ghost_button(self.body, "Another app... (browse for .exe)", self._browse).pack(anchor="w", padx=20, pady=(10, 0))
+        T.ghost_button(self.body, BROWSE_LABEL, self._browse).pack(anchor="w", padx=20, pady=(10, 0))
 
     def _browse(self):
-        path = filedialog.askopenfilename(parent=self.win, title="Pick the music app's .exe",
-                                          initialdir=os.environ.get("ProgramFiles", os.path.expanduser("~")),
-                                          filetypes=[("Programs", "*.exe")])
+        path = _ask_player(self.win)
         name = normalize_name(path) if path else ""
         if name and name.lower() not in [p.lower() for p in self.extra_players]:
             self.extra_players.append(name)
@@ -264,6 +268,16 @@ class FirstRunSetup:
 
     def dismiss(self):
         _dismiss_setup(self)
+
+
+def _ask_player(parent) -> str:
+    """Browse for a music app: .exe files on Windows, any program on Linux."""
+    if sys.platform == "win32":
+        start, types = os.environ.get("ProgramFiles", os.path.expanduser("~")), [("Programs", "*.exe")]
+    else:
+        start = "/usr/bin" if os.path.isdir("/usr/bin") else os.path.expanduser("~")
+        types = [("All files", "*")]
+    return filedialog.askopenfilename(parent=parent, title="Pick the music app", initialdir=start, filetypes=types)
 
 
 def _dismiss_setup(w):
@@ -341,8 +355,14 @@ class ClassicQuickLevels(QuickLevels):
     def _changed(self, v):
         if getattr(self, "_loading", False):
             return
-        snapped = int(round(float(v) / 5) * 5)
-        super()._changed(snapped)
+        super()._changed(self._snap(v))
+
+    @staticmethod
+    def _snap(v) -> int:
+        return int(round(float(v) / 5) * 5)
+
+    def _level(self) -> int:
+        return self._snap(self.slider.get())   # save what the label shows
 
 
 class ClassicFirstRunSetup:
@@ -412,7 +432,7 @@ class ClassicFirstRunSetup:
                 ttk.Checkbutton(b, text=label, variable=self.players[proc]).pack(anchor="w", pady=2)
             for extra in self.extra_players:
                 ttk.Label(b, text=f"+ {extra}").pack(anchor="w", padx=4)
-            ttk.Button(b, text="Another app... (browse for .exe)", command=self._browse).pack(anchor="w", pady=(10, 0))
+            ttk.Button(b, text=BROWSE_LABEL, command=self._browse).pack(anchor="w", pady=(10, 0))
         else:
             self.head.set("Step 3 of 3: Almost done")
             ttk.Label(b, text="Spotify Ducker lives by the clock. Right-click the icon for Quick levels, "
@@ -420,8 +440,7 @@ class ClassicFirstRunSetup:
             ttk.Checkbutton(b, text=f"{STARTUP_LABEL} (recommended)", variable=self.startup).pack(anchor="w", pady=(14, 0))
 
     def _browse(self):
-        path = filedialog.askopenfilename(parent=self.win, title="Pick the music app's .exe",
-                                          filetypes=[("Programs", "*.exe")])
+        path = _ask_player(self.win)
         name = normalize_name(path) if path else ""
         if name and name.lower() not in [p.lower() for p in self.extra_players]:
             self.extra_players.append(name)

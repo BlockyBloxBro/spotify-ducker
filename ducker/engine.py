@@ -18,6 +18,7 @@ from __future__ import annotations
 import concurrent.futures
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -50,7 +51,13 @@ class _MediaCall:
 @dataclass
 class _Owed:
     original: float           # the player's own volume
-    lowered: float            # what we had turned it down to when its session went away
+    lowered: float | None     # what we had turned it down to; None after a crash (could be mid-fade)
+
+    def fits(self, v: float, same: float) -> bool:
+        """Is v the volume we left it at (so not one you chose)?"""
+        if self.lowered is None:
+            return v < self.original - 0.01
+        return self.original - self.lowered > 0.01 and abs(v - self.lowered) <= same
 
 
 @dataclass
@@ -68,7 +75,6 @@ class Engine:
     GAP_HOLD_S = 0.35      # short gaps (between words) don't count as silence
     MUSIC_HOLD_S = 2.0     # music counts as playing if heard in the last 2 s
     PAUSE_GRACE_S = 2.5    # ignore the music's tail right after pausing it
-    RECOVERY_WINDOW_S = 60
     MEDIA_TIMEOUT_S = 3.5  # stop waiting for a play/pause answer after this
     MEDIA_LATE_S = 60      # stop watching for a late answer after this
     SAME_VOLUME = 0.02     # volumes this close count as the same
@@ -117,10 +123,9 @@ class Engine:
         self._fade: tuple | None = None      # (from, to, t0, duration)
         self._reason: list[str] = []
 
-        self._recovery_until = clock() + self.RECOVERY_WINDOW_S
-        self._recovery_done = False
         self._last_status_check = -1e9
-        self._pending_saved: dict = dict(store.current.pending_restore)
+        self._pending_saved: dict = {}
+        self._recover_from_crash(store.current.pending_restore)
         self._dbg_request: float | None = None   # set by the settings window ("Copy debug info")
         self._dbg: dict | None = None
         self.debug_result: str | None = None
@@ -135,7 +140,7 @@ class Engine:
             try:
                 self.tick()
             except Exception as exc:  # keep running whatever happens
-                log.write(f"Engine error: {exc!r}")
+                log.write(f"Engine error: {exc!r}\n{traceback.format_exc(limit=8)}")
                 self._last_refresh = -1e9
             next_at += self.TICK_S
             delay = next_at - time.monotonic()
@@ -344,7 +349,6 @@ class Engine:
         self._reason = sorted(n for n, _ in qualified)
 
         self._want_level = want_level
-        self._crash_recovery(now, s)
         self._poll_media(now)
 
         if not self.is_on(s):
@@ -408,7 +412,6 @@ class Engine:
             log.write(f"You started {n} yourself; it won't be paused or resumed again until the other audio stops.")
 
     def _engage(self, now, s, playing, want_pause, want_level) -> None:
-        self._recovery_done = True
         self._tried_pause = set()
         self._want_level = want_level
         self.state = ENGAGED
@@ -565,7 +568,8 @@ class Engine:
                 log.write(f"Paused {n} for {', '.join(self._reason)}.")
 
     def _pause_failed(self, call: _MediaCall, now: float) -> None:
-        if call.ctx == "engage" and self.state == ENGAGED and call.player not in self._ducked:
+        # Also when it is still listed as lowered because it was fading back up: _duck turns it down again.
+        if call.ctx == "engage" and self.state == ENGAGED:
             log.write(f"Couldn't pause {call.player}; lowering it instead.")
             self._duck([call.player], now)
         # A failed upgrade simply leaves the music lowered.
@@ -594,14 +598,14 @@ class Engine:
         an app's volume, so a session that comes back at the level WE set goes back to its real volume
         instead (otherwise it would be lowered again and again)."""
         owner = self._owner_of(sess)
-        owed = self._owed.pop(owner, None)
+        owed = self._take_owed(owner)
         known = [owed] if owed is not None else []
         known += [o for (_, name), o in self._owed.items() if name == sess.name]   # moved from another device
         known += [_Owed(self._originals[k], self._last_set[k]) for k, (_, name) in self._owner.items()
                   if name == sess.name and k in self._originals and k in self._last_set]
         original = v
         for o in known:
-            if o.original - o.lowered > 0.01 and abs(v - o.lowered) <= self.SAME_VOLUME:
+            if o.fits(v, self.SAME_VOLUME):
                 original = o.original
                 self._last_set[sess.key] = v
                 break
@@ -692,57 +696,65 @@ class Engine:
         _remember_original handles it instead.)"""
         settled = False
         for sess in self._sessions if self._owed else ():
-            owed = self._owed.get(self._owner_of(sess))
-            if owed is None or sess.name in self._ducked:
+            key = self._owed_key(self._owner_of(sess))
+            if key is None or sess.name in self._ducked:
                 continue
+            owed = self._owed[key]
             v = sess.get_volume()
             if v is None:
                 continue
-            if abs(v - owed.lowered) <= self.SAME_VOLUME:
+            if owed.fits(v, self.SAME_VOLUME):
                 if not sess.set_volume(owed.original):
                     continue
                 log.write(f"{sess.name} is back; put its volume back to {round(owed.original * 100)}%.")
-            del self._owed[self._owner_of(sess)]
+            del self._owed[key]
             settled = True
         if settled:
             self._save_owed()
 
+    def _owed_key(self, owner: tuple[str, str]) -> tuple[str, str] | None:
+        """The entry owed to this player on this device. One saved without a device (older versions)
+        applies to the player on any device."""
+        if owner in self._owed:
+            return owner
+        anywhere = ("", owner[1])
+        return anywhere if anywhere in self._owed else None
+
+    def _take_owed(self, owner: tuple[str, str]) -> _Owed | None:
+        key = self._owed_key(owner)
+        return self._owed.pop(key) if key is not None else None
+
     def _save_owed(self) -> None:
-        rows = [{"device": device, "player": name, "original": round(o.original, 4), "lowered": round(o.lowered, 4)}
+        rows = [{"device": device, "player": name, "original": round(o.original, 4),
+                 "lowered": None if o.lowered is None else round(o.lowered, 4)}
                 for (device, name), o in self._owed.items()]
         self.store.update(lambda st: setattr(st, "owed_volumes", rows))
 
     # ---------------------------------------------------- crash recovery
+    # While music is lowered, its own volume is saved in pending_restore ("device|player" -> volume).
+    # A clean exit empties it; if the app crashed (or Windows shut down) it is still there at the next
+    # start. Those players are then owed their volume, however long they take to come back.
     def _save_pending(self) -> None:
         pending = {}
         for sess in self._sessions:
             orig = self._originals.get(sess.key)
-            if orig is not None and sess.name not in pending:
-                pending[sess.name] = round(orig, 4)
+            if orig is not None:
+                device, name = self._owner.get(sess.key, self._owner_of(sess))
+                pending.setdefault(f"{device}|{name}", round(orig, 4))
         if pending != self._pending_saved:
             self._pending_saved = pending
             self.store.update(lambda st: setattr(st, "pending_restore", dict(pending)))
 
-    def _crash_recovery(self, now, s) -> None:
-        """If the app was closed while the music was lowered, put the volume back."""
-        if not self._pending_saved or self._ducked or self._recovery_done:
+    def _recover_from_crash(self, pending: dict) -> None:
+        if not pending:
             return
-        if now > self._recovery_until:
-            self._save_pending()
-            return
-        remaining = dict(self._pending_saved)
-        for sess in self._sessions:
-            want = remaining.get(sess.name)
-            if want is None:
-                continue
-            v = sess.get_volume()
-            if v is not None and v < want - 0.01:
-                sess.set_volume(want)
-                log.write(f"Put {sess.name}'s volume back to {round(want * 100)}% after an unexpected exit.")
-            remaining.pop(sess.name, None)
-        if remaining != self._pending_saved:
-            self._pending_saved = remaining
-            self.store.update(lambda st: setattr(st, "pending_restore", dict(remaining)))
+        for key, original in pending.items():
+            device, _, name = key.rpartition("|")   # older versions saved just the player's name
+            # Lowered to an unknown level (it may have crashed mid-fade): anything below its own volume.
+            self._owed.setdefault((device, name), _Owed(original, None))
+        log.write("The app didn't close normally while music was lowered; it will be put back when it plays.")
+        self.store.update(lambda st: setattr(st, "pending_restore", {}))
+        self._save_owed()
 
     # -------------------------------------------------------------- status
     def _set_status(self, s: Settings) -> None:
@@ -762,6 +774,9 @@ class Engine:
                 parts.append("Paused " + ", ".join(sorted(self._paused)))
             if self._ducked:
                 parts.append(f"Lowered {', '.join(sorted(self._ducked))} to {round(self._target * 100)}%")
+            pausing = sorted(self._pending_pauses() - set(self._paused) - self._ducked)
+            if pausing:
+                parts.append("Pausing " + ", ".join(pausing))
             text = " and ".join(parts) + f" for {reason}"
         elif self.state == OVERRIDE:
             text = f"You took over; waiting for {reason} to stop"

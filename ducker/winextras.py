@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
 import threading
 from ctypes import wintypes
@@ -30,7 +31,7 @@ def parse_hotkey(text: str):
     for part in [p.strip().lower() for p in (text or "").split("+") if p.strip()]:
         if part in _MODS:
             mods |= _MODS[part]
-        elif len(part) == 1 and part.isalnum():
+        elif len(part) == 1 and part.isascii() and part.isalnum():   # A-Z, 0-9 (not ß, é, ...)
             vk = ord(part.upper())
         elif part.startswith("f") and part[1:].isdigit() and 1 <= int(part[1:]) <= 24:
             vk = 0x70 + int(part[1:]) - 1
@@ -89,7 +90,9 @@ def _launch_command() -> str:
     if getattr(sys, "frozen", False):  # packaged .exe
         return f'"{sys.executable}"'
     pyw = sys.executable.replace("python.exe", "pythonw.exe")
-    return f'"{pyw}" -m ducker'
+    # From source, "-m ducker" only works inside the project folder, and sign-in starts it elsewhere.
+    run = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "run.pyw")
+    return f'"{pyw}" "{run}"'
 
 
 def get_start_with_windows() -> bool:
@@ -102,7 +105,8 @@ def get_start_with_windows() -> bool:
         return False
 
 
-def set_start_with_windows(on: bool) -> None:
+def set_start_with_windows(on: bool) -> bool:
+    """Returns False if it couldn't be changed (already logged)."""
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
@@ -115,6 +119,8 @@ def set_start_with_windows(on: bool) -> None:
                     pass
     except OSError as exc:
         log.write(f"Couldn't change start-with-Windows: {exc!r}")
+        return False
+    return True
 
 
 _mutex = None

@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import threading
+import time
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from datetime import time as dtime
@@ -185,7 +186,7 @@ class Settings:
         self.owed_volumes = [
             r for r in self.owed_volumes
             if isinstance(r, dict) and isinstance(r.get("device"), str) and isinstance(r.get("player"), str)
-            and _is_volume(r.get("original")) and _is_volume(r.get("lowered"))][-20:]
+            and _is_volume(r.get("original")) and (r.get("lowered") is None or _is_volume(r.get("lowered")))][-20:]
         return self
 
     def rule_for(self, app: str) -> AppRule | None:
@@ -281,15 +282,31 @@ class SettingsStore:
         self.path = path or settings_path()
         self._lock = threading.Lock()
         self.read_only = False   # set while uninstalling: nothing is written to disk any more
+        self.hold_saves = False  # the file exists but couldn't be opened: never overwrite it with defaults
         self.current = self._load()
 
+    LOAD_TRIES = 5
+    LOAD_RETRY_S = 0.4
+
     def _load(self) -> Settings:
+        for attempt in range(self.LOAD_TRIES):
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    text = f.read()
+                break
+            except FileNotFoundError:
+                return Settings()
+            except OSError as exc:   # locked for a moment (antivirus, backup, sync): not damaged, try again
+                if attempt == self.LOAD_TRIES - 1:
+                    from . import log
+                    self.hold_saves = True
+                    log.write(f"Couldn't open settings, using defaults until the app restarts; your settings "
+                              f"file is left untouched: {exc!r}")
+                    return Settings()
+                time.sleep(self.LOAD_RETRY_S)
         try:
-            with open(self.path, encoding="utf-8") as f:
-                return Settings.from_dict(json.load(f))
-        except FileNotFoundError:
-            return Settings()
-        except Exception as exc:  # unreadable file: keep a copy, use defaults, don't crash
+            return Settings.from_dict(json.loads(text))
+        except Exception as exc:  # damaged contents: keep a copy, use defaults, don't crash
             from . import log
             bad = self.path + ".bad"
             try:
@@ -337,13 +354,15 @@ class SettingsStore:
             self._save_locked()
 
     def _save_locked(self) -> None:
-        if self.read_only:
+        if self.read_only or self.hold_saves:
             return
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             tmp = self.path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(self.current.to_json())
+                f.flush()
+                os.fsync(f.fileno())   # on disk before it replaces the old file (power cuts)
             os.replace(tmp, self.path)
         except Exception as exc:
             from . import log
