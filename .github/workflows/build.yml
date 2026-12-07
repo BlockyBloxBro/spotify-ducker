@@ -175,7 +175,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "v${{ needs.windows.outputs.version }}" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+          # Lists drafts too, so an unsigned draft isn't created twice.
+          if gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '.[].tag_name' \
+              | grep -qx "v${{ needs.windows.outputs.version }}"; then
             echo "new=false" >> "$GITHUB_OUTPUT"; echo "Already released."
           else
             echo "new=true" >> "$GITHUB_OUTPUT"; echo "New version: will publish."
