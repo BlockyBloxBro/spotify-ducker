@@ -1,13 +1,22 @@
 """A short, gentle test tone, so you can watch the music dip and come back.
 
-It's played with Python's built-in winsound, through this app's own audio session,
-exactly like any other app playing a sound. Nothing is recorded.
+The tone is made and played by a second, short-lived copy of this app (started with
+--play-test-sound), exactly like any other app playing a sound. Nothing is recorded.
+
+Why a separate copy: building and playing the sound inside the main app could freeze the whole app
+on Windows when nothing else was playing (reported on 0.4.3). Building the tone is heavy pure-Python
+work that competes with the engine and window for Python's interpreter lock, and the sound then
+opened an audio stream inside the same process that reads the mixer. A separate process shares
+neither, and if it ever hangs it is simply stopped, so the app stays responsive whatever happens.
 """
 from __future__ import annotations
 
 import io
 import math
+import os
 import struct
+import subprocess
+import sys
 import threading
 import wave
 
@@ -16,10 +25,15 @@ from . import log
 RATE = 44100
 
 
+MAX_SECONDS = 10.0
+FLAG = "--play-test-sound"
+
+
 def make_wav(seconds: float = 4.0) -> bytes:
     """Soft two-note chime, repeated, with gentle fades so it isn't harsh."""
     notes = [523.25, 659.25]  # C5, E5
-    n = int(RATE * seconds)
+    n = int(RATE * max(0.0, min(MAX_SECONDS, seconds)))
+    seconds = n / RATE
     frames = bytearray()
     for i in range(n):
         t = i / RATE
@@ -38,18 +52,71 @@ def make_wav(seconds: float = 4.0) -> bytes:
     return buf.getvalue()
 
 
+def child_command(seconds: float) -> list[str]:
+    """How to start a copy of this app that only plays the test sound and exits."""
+    if getattr(sys, "frozen", False):          # packaged app: run our own .exe / binary
+        return [sys.executable, FLAG, f"{seconds:g}"]
+    exe = sys.executable
+    if os.name == "nt" and exe.lower().endswith("pythonw.exe"):
+        exe = exe[:-len("pythonw.exe")] + "python.exe"   # pythonw drops the exit code; no window either way
+    return [exe, "-m", "ducker", FLAG, f"{seconds:g}"]
+
+
+def _child_env() -> dict:
+    """Same idea as the updater's: a packaged copy must unpack and use its own files."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEIPASS"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    if not getattr(sys, "frozen", False):        # running from source: find the ducker package
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    return env
+
+
+def child_main(arg: str) -> int:
+    """Runs in the short-lived copy: build the tone, play it, exit. No window, tray or engine."""
+    try:
+        seconds = float(arg)
+    except (TypeError, ValueError):
+        seconds = 4.0
+    try:
+        from .osal import play_wav_bytes
+        play_wav_bytes(make_wav(seconds))
+        return 0
+    except Exception as exc:
+        log.write(f"Test sound failed: {exc!r}")
+        return 1
+
+
 _busy = threading.Lock()
 
 
-def play(seconds: float = 4.0) -> bool:
-    """Plays in the background. Returns False if a test is already playing."""
+def play(seconds: float = 4.0, *, command=None, timeout_s: float | None = None) -> bool:
+    """Plays in the background and returns at once. Returns False if a test is already playing.
+
+    The sound comes from a separate process; this only starts it and waits for it on a worker
+    thread, so the window, tray and engine never wait on it. A stuck player is stopped."""
     if not _busy.acquire(blocking=False):
         return False
+    cmd = command or child_command(seconds)
+    limit = timeout_s if timeout_s is not None else seconds + 8.0   # startup + play + slack
 
     def run():
+        proc = None
         try:
-            from .osal import play_wav_bytes
-            play_wav_bytes(make_wav(seconds))
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, close_fds=True, env=_child_env(),
+                                    creationflags=flags)
+            code = proc.wait(timeout=limit)
+            if code != 0:
+                log.write(f"Test sound player exited with code {code}.")
+        except subprocess.TimeoutExpired:
+            log.write("The test sound player got stuck; stopped it.")
+            try:
+                proc.kill()
+                proc.wait(timeout=5)
+            except Exception:
+                pass
         except Exception as exc:
             log.write(f"Test sound failed: {exc!r}")
         finally:

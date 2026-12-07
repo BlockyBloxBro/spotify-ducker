@@ -229,16 +229,21 @@ class App:
         self.root.mainloop()
 
 
+def arg_after(name):
+    try:
+        return sys.argv[sys.argv.index(name) + 1]
+    except (ValueError, IndexError):
+        return None
+
+
 def main():
     if sys.platform not in ("win32", "linux"):
         print("Spotify Ducker runs on Windows and Linux.")
         return
+    if testsound.FLAG in sys.argv:  # a short-lived copy that only plays the test sound
+        sys.exit(testsound.child_main(arg_after(testsound.FLAG)))
     from . import osal as winextras
-    def arg(name):
-        try:
-            return sys.argv[sys.argv.index(name) + 1]
-        except (ValueError, IndexError):
-            return None
+    arg = arg_after
 
     if arg("--wait-for-pid"):  # started by the updater: let the old copy finish quitting
         try:
