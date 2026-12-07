@@ -121,7 +121,9 @@ class App:
             log.write(f"Couldn't open the system mixer: {exc!r}")
             self.engine_ready.set()
             return
-        self.engine = Engine(self.store, backend, self.win.make_media(), on_change=self._on_engine_change)
+        from .media_worker import BackgroundMedia
+        media = BackgroundMedia(self.win.make_media())   # play/pause never block the engine thread
+        self.engine = Engine(self.store, backend, media, on_change=self._on_engine_change)
         self.engine_ready.set()
         self.engine.run(self.stop)
 
