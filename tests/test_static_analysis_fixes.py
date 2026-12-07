@@ -203,10 +203,21 @@ def test_importing_unrelated_json_is_refused():
     assert settings_from_import({"duck_level": 40}).duck_level == 40
 
 
+def _linux_system(monkeypatch):
+    """ducker.linux.system, also on Windows (it only needs fcntl for the single-instance lock)."""
+    if "fcntl" not in sys.modules:
+        try:
+            import fcntl  # noqa: F401
+        except ImportError:
+            monkeypatch.setitem(sys.modules, "fcntl", types.ModuleType("fcntl"))
+    from ducker.linux import system
+    return system
+
+
 def test_start_at_sign_in_from_source_uses_the_full_path(monkeypatch):
     monkeypatch.delattr(sys, "frozen", raising=False)
     from ducker import winextras
-    from ducker.linux import system
+    system = _linux_system(monkeypatch)
     for cmd in (winextras._launch_command(), system._launch_command()):
         assert "-m ducker" not in cmd and "run.pyw" in cmd
     assert os.path.isfile(system._run_script())
@@ -220,7 +231,7 @@ def test_uninstall_reports_a_startup_entry_it_could_not_remove(monkeypatch, tmp_
 
 
 def test_programs_we_start_get_the_system_library_path(monkeypatch):
-    from ducker.linux import system
+    system = _linux_system(monkeypatch)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/SpotifyDucker/_internal")
     monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/lib/custom")
