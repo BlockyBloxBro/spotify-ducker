@@ -105,7 +105,12 @@ The workflow's token is read-only except in the final publish job, actions are p
 To release: update `RELEASE_NOTES.md`, raise the version number, and push. The workflow creates the release as a **draft**; it isn't public (and the update button can't see it) until it's signed and published:
 
 1. Open the draft under Releases and download `SpotifyDucker-win64.zip` and `SpotifyDucker-linux-x64.tar.gz`.
-2. Sign each one with the secret key on your own PC (never on GitHub): `minisign -S -E -m SpotifyDucker-win64.zip SpotifyDucker-linux-x64.tar.gz` (`-E` picks the Ed25519 `minisign.key`; minisign 2.0 otherwise uses its new `minisign2.key`, which the app can't check yet)
+2. Sign each one with the secret key on your own PC (never on GitHub). Each signature has to name its file and the version (here 0.5.1), exactly like this:
+   ```
+   minisign -S -E -t "SpotifyDucker-win64.zip 0.5.1" -m SpotifyDucker-win64.zip
+   minisign -S -E -t "SpotifyDucker-linux-x64.tar.gz 0.5.1" -m SpotifyDucker-linux-x64.tar.gz
+   ```
+   `-E` picks the Ed25519 `minisign.key` (minisign 2.0 otherwise uses its new `minisign2.key`, which the app can't check yet). The `-t` label ties the signature to that file and version, so an old signed download can't be re-published as a newer version. Start from an empty Downloads folder, so you don't sign an older copy by mistake.
 3. Upload the two `.minisig` files to the draft and press **Publish release**.
 
 The matching public key is `UPDATE_PUBKEY` in `ducker/version.py` (key ID F0160DC8A10F5FDA). The app installs only updates with a valid signature from that key, so every release from now on must be signed. Keep `minisign.key` and its password backed up: if it's lost, a new key has to be shipped in a release that people install by hand. Pushes that don't change the version only build; they never publish. The repository must stay **public** so the update button can read releases without signing in.

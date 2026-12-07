@@ -117,3 +117,24 @@ def test_stuck_worker_is_replaced():
     assert queued.cancelled()
     gate.set()
     assert first.result(timeout=2) is True
+
+
+def test_stuck_call_does_not_keep_the_process_alive():
+    """Python joins ThreadPoolExecutor threads at exit; our workers are daemons, so a hung call
+    can't stop the app from quitting (or an update from replacing it)."""
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    script = (
+        "import sys, threading, time\n"
+        f"sys.path.insert(0, {root!r})\n"
+        "from ducker.media_worker import BackgroundMedia\n"
+        "class Hang:\n"
+        "    def pause(self, n):\n"
+        "        threading.Event().wait()\n"
+        "bm = BackgroundMedia(Hang())\n"
+        "bm.submit('pause', 'x')\n"
+        "time.sleep(0.2)\n"
+    )
+    t = time.monotonic()
+    r = subprocess.run([sys.executable, "-c", script], timeout=20)
+    assert r.returncode == 0 and time.monotonic() - t < 10

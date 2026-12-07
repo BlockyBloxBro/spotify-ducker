@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import math
 import os
+import signal
 import struct
 import subprocess
 import sys
@@ -75,12 +76,15 @@ def _child_env() -> dict:
 def child_main(arg: str) -> int:
     """Runs in the short-lived copy: build the tone, play it, exit. No window, tray or engine."""
     try:
-        seconds = float(arg)
+        seconds = max(0.0, min(MAX_SECONDS, float(arg)))
     except (TypeError, ValueError):
         seconds = 4.0
     try:
-        from .osal import play_wav_bytes
-        play_wav_bytes(make_wav(seconds))
+        from .osal import IS_WINDOWS, play_wav_bytes
+        if IS_WINDOWS:
+            play_wav_bytes(make_wav(seconds))
+        else:   # stop the player (and delete its temp file) before the parent's own limit
+            play_wav_bytes(make_wav(seconds), timeout_s=seconds + 5.0)
         return 0
     except Exception as exc:
         log.write(f"Test sound failed: {exc!r}")
@@ -88,6 +92,17 @@ def child_main(arg: str) -> int:
 
 
 _busy = threading.Lock()
+
+
+def _remove_stale_wavs() -> None:
+    """A copy that had to be killed can't delete its temp file (Linux), so do it here."""
+    import glob
+    import tempfile
+    for path in glob.glob(os.path.join(tempfile.gettempdir(), "spotify-ducker-test-*.wav")):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def play(seconds: float = 4.0, *, command=None, timeout_s: float | None = None) -> bool:
@@ -104,19 +119,25 @@ def play(seconds: float = 4.0, *, command=None, timeout_s: float | None = None) 
         proc = None
         try:
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            # On Linux the copy gets its own process group, so a stuck copy is stopped together
+            # with the pw-play/paplay it started.
             proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, close_fds=True, env=_child_env(),
-                                    creationflags=flags)
+                                    creationflags=flags, start_new_session=(os.name != "nt"))
             code = proc.wait(timeout=limit)
             if code != 0:
                 log.write(f"Test sound player exited with code {code}.")
         except subprocess.TimeoutExpired:
             log.write("The test sound player got stuck; stopped it.")
             try:
-                proc.kill()
+                if os.name != "nt":
+                    os.killpg(proc.pid, signal.SIGKILL)   # the copy and any player it started
+                else:
+                    proc.kill()
                 proc.wait(timeout=5)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.write(f"Stopping the test sound player failed: {exc!r}")
+            _remove_stale_wavs()
         except Exception as exc:
             log.write(f"Test sound failed: {exc!r}")
         finally:

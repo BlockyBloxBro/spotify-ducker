@@ -105,7 +105,14 @@ def check() -> dict:
     return info
 
 
-def _verified(url: str, sha_url: str, sig_url: str = "") -> bytes:
+def signed_label(version: str) -> str:
+    """The trusted comment every release file must be signed with: the file name and the version,
+    e.g. "SpotifyDucker-win64.zip 0.5.1". It binds the signature to this file and this version,
+    so an old signed download can't be passed off as a newer release (or the Linux file as Windows)."""
+    return f"{ZIP_ASSET} {version}"
+
+
+def _verified(url: str, sha_url: str, sig_url: str = "", version: str = "") -> bytes:
     if not url or not sha_url:
         raise UpdateError("That release is missing its download or SHA-256 file, so it won't be installed.")
     expected = _get(sha_url).decode("ascii", "replace").split()[0].strip().lower()
@@ -124,6 +131,9 @@ def _verified(url: str, sha_url: str, sig_url: str = "") -> bytes:
         except SignatureError as exc:
             log.write(f"Update signature check failed: {exc}")
             raise UpdateError(str(exc)) from exc
+        if trusted.strip() != signed_label(version):
+            log.write(f"Update signature is for '{trusted}', not '{signed_label(version)}'; refused.")
+            raise UpdateError("The update's signature is for a different file or version, so it won't be installed.")
         log.write(f"Update signature checked ({trusted}).")
     return blob
 
@@ -183,7 +193,8 @@ def _safe_extract(blob: bytes, dest: str) -> None:
 def download(info: dict) -> str:
     """Downloads and verifies the new version. Returns either the staged app (ready to install)
     or, when this copy can't update itself, the path of the saved archive."""
-    blob = _verified(info.get("zip_url", ""), info.get("zip_sha_url", ""), info.get("zip_sig_url", ""))
+    blob = _verified(info.get("zip_url", ""), info.get("zip_sha_url", ""), info.get("zip_sig_url", ""),
+                     info.get("version", ""))
     version = re.sub(r"[^0-9A-Za-z.\-]", "", info.get("version", "new"))
     if install_dir() is None:
         path = os.path.join(_downloads_dir(), ZIP_ASSET.replace("SpotifyDucker-", f"SpotifyDucker-{version}-"))
