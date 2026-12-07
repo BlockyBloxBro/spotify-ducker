@@ -85,17 +85,8 @@ def set_start_with_windows(on: bool) -> bool:
 
 
 def _child_env() -> dict:
-    """The environment for programs we start (xdg-open, the sound player). The packaged app points
-    LD_LIBRARY_PATH at its own bundled libraries; other programs must get the system's back, or they
-    can load the wrong library versions and fail. PyInstaller keeps the original in *_ORIG."""
-    env = dict(os.environ)
-    if getattr(sys, "frozen", False):
-        orig = env.pop("LD_LIBRARY_PATH_ORIG", None)
-        if orig is not None:
-            env["LD_LIBRARY_PATH"] = orig
-        else:
-            env.pop("LD_LIBRARY_PATH", None)
-    return env
+    from ..childenv import child_env
+    return child_env()
 
 
 def open_path(path: str) -> None:

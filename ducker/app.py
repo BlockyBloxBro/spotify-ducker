@@ -35,6 +35,9 @@ class App:
         ui_theme.apply()
         self.root = ctk.CTk()
         self.root.withdraw()
+        # The packaged app has no console, so window errors would vanish: put them in the log.
+        self.root.report_callback_exception = self._window_error
+        self.store.on_error = lambda text: self.ui.put(("error", text))   # shown once, on the UI thread
         self.quick = None
         self._tk_icon = ImageTk.PhotoImage(icons.make_icon(icons.WATCHING, 64))
 
@@ -160,9 +163,17 @@ class App:
                 log.write(f"The '{msg}' action failed: {exc!r}")
         self.root.after(150, self._pump)
 
+    @staticmethod
+    def _window_error(exc_type, exc, tb):
+        import traceback
+        log.write("Window error: " + "".join(traceback.format_exception(exc_type, exc, tb, limit=8)))
+
     def _handle(self, msg) -> bool:
         """Do what the tray menu or hotkey asked. Returns True when the app is quitting."""
-        if msg == "settings":
+        if isinstance(msg, tuple) and msg[0] == "error":
+            from tkinter import messagebox
+            self._tell(messagebox.showwarning, msg[1])
+        elif msg == "settings":
             self._open_settings()
         elif msg == "quick":
             self._open_quick()

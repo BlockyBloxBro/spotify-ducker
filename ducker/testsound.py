@@ -22,6 +22,7 @@ import threading
 import wave
 
 from . import log
+from .childenv import system_library_path
 
 RATE = 44100
 
@@ -67,6 +68,7 @@ def _child_env() -> dict:
     """Same idea as the updater's: a packaged copy must unpack and use its own files."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEIPASS"))}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    system_library_path(env)   # Linux: not our bundled libraries
     if not getattr(sys, "frozen", False):        # running from source: find the ducker package
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")

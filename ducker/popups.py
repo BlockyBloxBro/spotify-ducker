@@ -48,6 +48,7 @@ class QuickLevels:
         if icon_image is not None:
             self.win.after(250, lambda: self.win.iconphoto(False, icon_image))
         self.win.bind("<Escape>", lambda e: self.close())
+        self.win.protocol("WM_DELETE_WINDOW", self.close)   # the X saves a level you just slid, too
         self._save_job = None
 
         targets = quick_targets(store, get_snapshot)

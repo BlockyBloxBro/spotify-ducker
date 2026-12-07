@@ -106,6 +106,7 @@ class Engine:
         self._heard: dict[str, float] = {}
         self._paused: dict[str, float] = {}
         self._tried_pause: set[str] = set()
+        self._yours: set[str] = set()          # players you started again yourself while paused (smart resume)
         self._inflight: list[_MediaCall] = []   # media calls running in the background
         self._want_level: float | None = None
 
@@ -370,7 +371,9 @@ class Engine:
                 self._engage(now, s, playing, want_pause, want_level)
         elif self.state == ENGAGED:
             self._check_user_resumed(now)
-            if not qualified:
+            if self._drop_unlisted(now, s):
+                self.state = IDLE              # nothing of ours left: start fresh next check
+            elif not qualified:
                 self._release(now, s)
                 self.state = IDLE
             else:
@@ -378,6 +381,7 @@ class Engine:
                     self._upgrade_to_pause(now, s)
                 elif self._paused and want_level is not None:
                     self._downgrade_to_lower(now)
+                self._handle_new_players(now, playing, want_pause)
                 if self._ducked and want_level is not None and abs(want_level - self._target) > 1e-6:
                     self._start_fade(now, want_level, s.fade_out_ms if want_level < self._target else s.fade_in_ms)
                 if (not self._paused and not self._originals and not self._pending_pauses()
@@ -409,10 +413,48 @@ class Engine:
 
     def _user_resumed(self, n: str) -> None:
         if self._paused.pop(n, None) is not None:
+            self._yours.add(n)
             log.write(f"You started {n} yourself; it won't be paused or resumed again until the other audio stops.")
+
+    def _drop_unlisted(self, now, s) -> bool:
+        """You removed a music player from the list while we had it lowered or paused: give it back
+        (otherwise its own sound would count as other audio and keep it lowered). Returns True when
+        nothing of ours is left."""
+        gone = [n for n in self._ducked | set(self._paused) if not s.is_music_player(n)]
+        if not gone:
+            return False
+        for n in gone:
+            for sess in self._player_sessions(n):
+                orig = self._originals.pop(sess.key, None)
+                self._last_set.pop(sess.key, None)
+                self._owner.pop(sess.key, None)
+                self._released.discard(sess.key)
+                if orig is not None:
+                    sess.set_volume(orig)
+            self._ducked.discard(n)
+            self._lost.discard(n)
+            if self._paused.pop(n, None) is not None:
+                self._media("play", n, "release", now)
+            log.write(f"{n} is no longer a music player; put it back as it was.")
+        self._save_pending()
+        return not (self._ducked or self._paused or self._pending_pauses())
+
+    def _handle_new_players(self, now, playing, want_pause) -> None:
+        """A music player that starts while the music is already lowered or paused gets the same."""
+        busy = self._ducked | self._tried_pause | self._yours | self._pending_pauses()
+        new = [n for n in playing if n not in busy]
+        if not new:
+            return
+        if want_pause:
+            for n in new:
+                self._tried_pause.add(n)
+                self._media("pause", n, "engage", now)   # falls back to lowering if it fails
+        else:
+            self._duck(new, now)
 
     def _engage(self, now, s, playing, want_pause, want_level) -> None:
         self._tried_pause = set()
+        self._yours = set()
         self._want_level = want_level
         self.state = ENGAGED
         if want_pause:
@@ -467,6 +509,7 @@ class Engine:
             self._media("play", n, "release", now)
         self._paused.clear()
         self._tried_pause.clear()
+        self._yours.clear()
         if self._ducked:
             self._start_fade(now, 1.0, s.fade_in_ms)
             log.write("Other audio stopped; bringing the music back up.")
