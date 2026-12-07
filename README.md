@@ -141,4 +141,6 @@ ducker/
   app.py              wires it all together with the tray icon (pystray)
 ```
 
+Release builds install every package, indirect ones included, from the hash-pinned lists in `locks/` (`pip install --require-hashes`), and build in an environment without the test tools. After changing a version in a `requirements*.txt` file, run `tools/update-locks.sh` (needs [uv](https://docs.astral.sh/uv/)) and review the lock diff before committing.
+
 Run the tests with `python -m pytest tests`. These work on any OS. Lint with `ruff check .` (tools: `pip install -r requirements-dev.txt`).

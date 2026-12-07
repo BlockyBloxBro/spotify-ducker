@@ -33,16 +33,30 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install libraries
+      # Every package, indirect ones too, is pinned with its SHA-256 in locks/ and installed with
+      # --require-hashes, so a changed or hijacked package can't get in. Tests run in one environment;
+      # the app is built in another that has no test tools in it.
+      - name: Install the test environment (hash-checked)
         run: |
-          python -m pip install pip==26.3
-          pip install -r requirements-build.txt -r requirements-dev.txt
+          python -m venv .venv-test
+          .venv-test\Scripts\python -m pip install --require-hashes --no-deps -r locks/pip.txt
+          .venv-test\Scripts\python -m pip install --require-hashes --no-deps --only-binary :all: -r locks/test-windows.txt
+          .venv-test\Scripts\python -m pip check
 
       - name: Test the logic
-        run: python -m pytest -q tests
+        run: .venv-test\Scripts\python -m pytest -q tests
 
-      - name: Audit everything that was installed (indirect dependencies too)
-        run: pip-audit --local
+      - name: Audit everything installed, and the exact build list
+        run: |
+          .venv-test\Scripts\pip-audit --local
+          .venv-test\Scripts\pip-audit --disable-pip --require-hashes -r locks/build-windows.txt
+
+      - name: Install the build environment (hash-checked, no test tools)
+        run: |
+          python -m venv .venv-build
+          .venv-build\Scripts\python -m pip install --require-hashes --no-deps -r locks/pip.txt
+          .venv-build\Scripts\python -m pip install --require-hashes --no-deps --only-binary :all: -r locks/build-windows.txt
+          .venv-build\Scripts\python -m pip check
 
       - name: Point "Check for updates" at this repository
         shell: pwsh
@@ -52,14 +66,14 @@ jobs:
 
       - name: Build the app folder (one process, fast start)
         run: >
-          pyinstaller --noconfirm --clean --onedir --windowed
+          .venv-build\Scripts\pyinstaller --noconfirm --clean --onedir --windowed
           --name SpotifyDucker --icon assets/app.ico
           --collect-all winrt --collect-data customtkinter --hidden-import pycaw.api.audiopolicy
           run.pyw
 
       - name: Build the single-file .exe (only so 0.2.0 copies can update themselves)
         run: >
-          pyinstaller --noconfirm --clean --onefile --windowed
+          .venv-build\Scripts\pyinstaller --noconfirm --clean --onefile --windowed
           --name SpotifyDucker --icon assets/app.ico
           --distpath dist-onefile --workpath build-onefile
           --collect-all winrt --collect-data customtkinter --hidden-import pycaw.api.audiopolicy
@@ -99,23 +113,46 @@ jobs:
           sudo apt-get install -y libgirepository-2.0-dev gir1.2-girepository-3.0 libcairo2-dev pkg-config \
             gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 python3-tk xvfb
 
-      - name: Install libraries
+      # Same as Windows: every package hash-checked, tests and build in separate environments.
+      # pycairo and PyGObject only come as source, so their build tools are installed first from
+      # locks/linux-sdist-build.txt (hash-checked too) and --no-build-isolation stops pip from
+      # downloading build tools of its own.
+      - name: Install the test environment (hash-checked)
         run: |
-          python -m pip install pip==26.3
-          pip install -r requirements-build.txt -r requirements-dev.txt
+          python -m venv .venv-test
+          export PATH="$PWD/.venv-test/bin:$PATH"
+          python -m pip install --require-hashes --no-deps -r locks/pip.txt
+          python -m pip install --require-hashes --no-deps --only-binary :all: -r locks/linux-sdist-build.txt
+          python -m pip install --require-hashes --no-deps --no-build-isolation --no-binary pycairo -r locks/linux-pycairo.txt
+          python -m pip install --require-hashes --no-deps --no-build-isolation \
+            --only-binary :all: --no-binary pycairo,pygobject -r locks/test-linux.txt
+          python -m pip check
 
       - name: Test the logic
-        run: python -m pytest -q tests
+        run: .venv-test/bin/python -m pytest -q tests
 
-      - name: Audit everything that was installed (indirect dependencies too)
-        run: pip-audit --local
+      - name: Audit everything installed, and the exact build list
+        run: |
+          .venv-test/bin/pip-audit --local
+          .venv-test/bin/pip-audit --disable-pip --require-hashes -r locks/build-linux.txt
+
+      - name: Install the build environment (hash-checked, no test tools)
+        run: |
+          python -m venv .venv-build
+          export PATH="$PWD/.venv-build/bin:$PATH"
+          python -m pip install --require-hashes --no-deps -r locks/pip.txt
+          python -m pip install --require-hashes --no-deps --only-binary :all: -r locks/linux-sdist-build.txt
+          python -m pip install --require-hashes --no-deps --no-build-isolation --no-binary pycairo -r locks/linux-pycairo.txt
+          python -m pip install --require-hashes --no-deps --no-build-isolation \
+            --only-binary :all: --no-binary pycairo,pygobject -r locks/build-linux.txt
+          python -m pip check
 
       - name: Point "Check for updates" at this repository
         run: sed -i 's|^UPDATE_REPO = .*|UPDATE_REPO = "${{ github.repository }}"|' ducker/version.py
 
       - name: Build the app folder
         run: >
-          xvfb-run -a pyinstaller --noconfirm --clean --onedir --windowed
+          xvfb-run -a .venv-build/bin/pyinstaller --noconfirm --clean --onedir --windowed
           --name SpotifyDucker
           --collect-data customtkinter --collect-submodules pystray
           --hidden-import PIL._tkinter_finder --hidden-import gi.repository.AyatanaAppIndicator3
@@ -145,10 +182,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install the checkers
+      - name: Install the checkers (hash-checked)
         run: |
-          python -m pip install pip==26.3
-          pip install -r requirements-dev.txt
+          python -m pip install --require-hashes --no-deps -r locks/pip.txt
+          python -m pip install --require-hashes --no-deps --only-binary :all: -r locks/dev-linux.txt
 
       - name: Ruff
         run: ruff check .
@@ -156,8 +193,9 @@ jobs:
       - name: Bandit (medium and high findings fail the build)
         run: bandit -q -r ducker -ll
 
-      - name: pip-audit (pinned dependencies, Windows and Linux)
-        run: pip-audit --no-deps --disable-pip -r requirements.txt -r requirements-build.txt
+      - name: pip-audit (every locked package, Windows and Linux)
+        run: |
+          for f in locks/*.txt; do pip-audit --disable-pip --require-hashes -r "$f"; done
 
   publish:
     needs: [windows, linux, checks]

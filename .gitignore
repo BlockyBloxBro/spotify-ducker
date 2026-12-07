@@ -5,3 +5,4 @@ __pycache__/
 *.spec
 *.whl
 *.minisig
+.venv-*/
