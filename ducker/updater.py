@@ -11,9 +11,11 @@ folder). An update is installed like this, with no admin rights:
      SHA-256, unpack it to a staging folder in %LOCALAPPDATA%\\SpotifyDucker\\staging
      (Linux: ~/.cache/SpotifyDucker/staging)
   2. start the new copy from staging with --apply-update; the running copy quits
-  3. the new copy waits for the old one to close, copies itself over the app's folder,
-     starts the app from its usual place (so shortcuts and Start with Windows keep working),
-     and the staging folder is deleted on that start.
+  3. the new copy waits for the old one to close, copies itself next to the app's files
+     (_internal.new), moves the old files aside (_internal.old), moves the new ones into place
+     and only then deletes the old ones. If any step fails the old files are put back and the old
+     version is started again. Otherwise the app starts from its usual place (so shortcuts and
+     Start with Windows keep working) and the staging folder is deleted on that start.
 """
 from __future__ import annotations
 
@@ -42,6 +44,7 @@ EXE_ASSET = "SpotifyDucker.exe"          # Windows single-file build, kept so 0.
 ALLOWED_HOSTS = ("api.github.com", "github.com", "objects.githubusercontent.com",
                  "release-assets.githubusercontent.com")
 TIMEOUT_S = 30
+MAX_DOWNLOAD = 200 * 1024 * 1024   # the app is ~40-60 MB; anything far bigger is refused
 
 
 class UpdateError(Exception):
@@ -49,21 +52,34 @@ class UpdateError(Exception):
 
 
 def _parse(v: str) -> tuple:
-    nums = re.findall(r"\d+", v or "")
-    return tuple(int(n) for n in nums[:3]) + (0,) * (3 - min(3, len(nums)))
+    """"v1.2.3" -> (1, 2, 3, 1). A pre-release ("1.2.3-rc1") sorts just below its release: (1, 2, 3, 0)."""
+    m = re.match(r"\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(.*)", v or "")
+    if not m:
+        return (0, 0, 0, 0)
+    nums = tuple(int(x or 0) for x in m.group(1, 2, 3))
+    return nums + (0 if m.group(4).strip().startswith(("-", "a", "b", "rc")) else 1,)
 
 
-def _get(url: str) -> bytes:
+def _get(url: str, max_bytes: int = 5 * 1024 * 1024) -> bytes:
     host = urllib.parse.urlparse(url).hostname or ""
     if not url.startswith("https://") or host not in ALLOWED_HOSTS:
         raise UpdateError(f"Refusing to contact {host or url}.")
     req = urllib.request.Request(url, headers={"User-Agent": "SpotifyDucker-update-check",
                                                "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=TIMEOUT_S, context=ssl.create_default_context()) as r:
-        final_host = urllib.parse.urlparse(r.geturl()).hostname or ""
-        if final_host not in ALLOWED_HOSTS:
-            raise UpdateError(f"Download was redirected to an unexpected site ({final_host}).")
-        return r.read()
+        final = r.geturl()
+        final_host = urllib.parse.urlparse(final).hostname or ""
+        if not final.startswith("https://") or final_host not in ALLOWED_HOSTS:
+            raise UpdateError(f"Download was redirected to an unexpected site ({final_host or final}).")
+        chunks, total = [], 0
+        while True:
+            chunk = r.read(1024 * 1024)
+            if not chunk:
+                return b"".join(chunks)
+            total += len(chunk)
+            if total > max_bytes:
+                raise UpdateError("The download is far bigger than expected, so it was stopped.")
+            chunks.append(chunk)
 
 
 def check() -> dict:
@@ -92,7 +108,7 @@ def _verified(url: str, sha_url: str) -> bytes:
     expected = _get(sha_url).decode("ascii", "replace").split()[0].strip().lower()
     if not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise UpdateError("The release's SHA-256 file isn't valid.")
-    blob = _get(url)
+    blob = _get(url, MAX_DOWNLOAD)
     if hashlib.sha256(blob).hexdigest() != expected:
         log.write("Update download failed its SHA-256 check and was thrown away.")
         raise UpdateError("The download didn't match its SHA-256 fingerprint, so it was thrown away.")
@@ -201,16 +217,88 @@ def _retry(fn, *args, tries=20):
             time.sleep(0.5)
 
 
+def _remove(path: str) -> None:
+    if os.path.isdir(path) and not os.path.islink(path):
+        _retry(shutil.rmtree, path)
+    elif os.path.lexists(path):
+        _retry(os.remove, path)
+
+
+def _swap_in(target_dir: str, src_internal: str, src_exe: str) -> None:
+    """Install without ever leaving a half-deleted app behind:
+    copy the new files next to the old ones (*.new), move the old ones aside (*.old), move the new
+    ones into place, and only then delete the old ones. If anything fails, the old ones go back."""
+    internal = os.path.join(target_dir, "_internal")
+    exe = os.path.join(target_dir, EXE_NAME)
+    new_internal, old_internal = internal + ".new", internal + ".old"
+    new_exe, old_exe = exe + ".new", exe + ".old"
+    for leftover in (new_internal, new_exe, old_internal, old_exe):   # from an earlier, interrupted try
+        _remove(leftover)
+
+    # 1. Copy. Failing here changes nothing about the installed app.
+    try:
+        _retry(lambda: shutil.copytree(src_internal, new_internal, symlinks=True, dirs_exist_ok=True))
+        _retry(shutil.copy2, src_exe, new_exe)
+    except Exception:
+        for p in (new_internal, new_exe):
+            try:
+                _remove(p)
+            except OSError:
+                pass
+        raise
+
+    # 2. Swap with renames, remembering what was moved so it can be put back.
+    moved = []
+    try:
+        if os.path.lexists(internal):
+            _retry(os.rename, internal, old_internal)
+            moved.append((old_internal, internal))
+        if os.path.lexists(exe):
+            _retry(os.rename, exe, old_exe)
+            moved.append((old_exe, exe))
+        _retry(os.rename, new_internal, internal)
+        moved.append(("new", internal))
+        _retry(os.rename, new_exe, exe)
+    except Exception:
+        log.write("Swapping in the update failed; putting the old version back.")
+        for old, cur in reversed(moved):
+            try:
+                if old == "new":
+                    _retry(os.rename, cur, new_internal)
+                else:
+                    if os.path.lexists(cur):
+                        _remove(cur)
+                    _retry(os.rename, old, cur)
+            except Exception as exc:
+                log.write(f"Couldn't put {cur} back: {exc!r}")
+        for p in (new_internal, new_exe):
+            try:
+                _remove(p)
+            except OSError:
+                pass
+        raise
+
+    # 3. The new version is in place; the old copy is no longer needed.
+    for p in (old_internal, old_exe):
+        try:
+            _remove(p)
+        except OSError as exc:   # cleaned up on the next start instead
+            log.write(f"Couldn't delete {p} yet: {exc!r}")
+
+
 def apply_update(target_dir: str) -> None:
-    """Runs from the staging folder: copy this new version over the app's folder, then start it."""
+    """Runs from the staging folder: install this new version into the app's folder, then start it.
+    If installing fails, the old version is kept (or put back) and started again instead."""
     src_dir = os.path.dirname(sys.executable)
     log.write(f"Installing the update into {target_dir}.")
-    src_internal = os.path.join(src_dir, "_internal")
-    dst_internal = os.path.join(target_dir, "_internal")
-    if os.path.isdir(dst_internal):
-        _retry(shutil.rmtree, dst_internal)
-    _retry(lambda: shutil.copytree(src_internal, dst_internal, symlinks=True))
-    _retry(shutil.copy2, sys.executable, os.path.join(target_dir, EXE_NAME))
+    try:
+        _swap_in(target_dir, os.path.join(src_dir, "_internal"), sys.executable)
+    except Exception as exc:
+        log.write(f"Installing the update failed, keeping the current version: {exc!r}")
+        old = os.path.join(target_dir, EXE_NAME)
+        if os.path.isfile(old):
+            subprocess.Popen([old], close_fds=True, env=_clean_env())
+        raise
     stage = os.path.dirname(src_dir)
     subprocess.Popen([os.path.join(target_dir, EXE_NAME), "--cleanup-staging", stage],
                      close_fds=True, env=_clean_env())
@@ -219,6 +307,13 @@ def apply_update(target_dir: str) -> None:
 
 def cleanup_staging(stage: str) -> None:
     """Delete the staging folder left by an update (only inside our own staging root)."""
+    here = install_dir()
+    if here:   # leftovers from an update whose old files were still locked
+        for p in (os.path.join(here, "_internal.old"), os.path.join(here, EXE_NAME + ".old")):
+            try:
+                _remove(p)
+            except OSError as exc:
+                log.write(f"Couldn't delete {p}: {exc!r}")
     root = os.path.realpath(staging_root())
     stage = os.path.realpath(stage)
     if stage.startswith(root + os.sep):
