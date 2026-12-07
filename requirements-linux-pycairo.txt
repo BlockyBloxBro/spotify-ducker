@@ -1,0 +1,2 @@
+# PyGObject needs pycairo installed before it can be built from source, so it goes in first.
+pycairo==1.29.2

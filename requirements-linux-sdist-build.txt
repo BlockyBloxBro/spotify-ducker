@@ -4,4 +4,3 @@ meson-python
 meson
 ninja
 patchelf
-pycairo==1.29.2

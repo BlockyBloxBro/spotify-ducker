@@ -12,6 +12,7 @@ c requirements-pip.txt -o locks/pip.txt
 c requirements-build.txt --python-platform $WIN -o locks/build-windows.txt
 c requirements-build.txt --python-platform $LINUX -o locks/build-linux.txt
 c requirements-linux-sdist-build.txt --python-platform $LINUX -o locks/linux-sdist-build.txt
+c requirements-linux-pycairo.txt --python-platform $LINUX -o locks/linux-pycairo.txt
 # Test environments: the build list plus the test tools, at exactly the build list's versions.
 c requirements-dev.txt requirements-build.txt -c locks/build-windows.txt --python-platform $WIN -o locks/test-windows.txt
 c requirements-dev.txt requirements-build.txt -c locks/build-linux.txt --python-platform $LINUX -o locks/test-linux.txt

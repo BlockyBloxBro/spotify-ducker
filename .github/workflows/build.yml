@@ -123,6 +123,7 @@ jobs:
           export PATH="$PWD/.venv-test/bin:$PATH"
           python -m pip install --require-hashes --no-deps -r locks/pip.txt
           python -m pip install --require-hashes --no-deps --only-binary :all: -r locks/linux-sdist-build.txt
+          python -m pip install --require-hashes --no-deps --no-build-isolation --no-binary pycairo -r locks/linux-pycairo.txt
           python -m pip install --require-hashes --no-deps --no-build-isolation \
             --only-binary :all: --no-binary pycairo,pygobject -r locks/test-linux.txt
           python -m pip check
@@ -141,6 +142,7 @@ jobs:
           export PATH="$PWD/.venv-build/bin:$PATH"
           python -m pip install --require-hashes --no-deps -r locks/pip.txt
           python -m pip install --require-hashes --no-deps --only-binary :all: -r locks/linux-sdist-build.txt
+          python -m pip install --require-hashes --no-deps --no-build-isolation --no-binary pycairo -r locks/linux-pycairo.txt
           python -m pip install --require-hashes --no-deps --no-build-isolation \
             --only-binary :all: --no-binary pycairo,pygobject -r locks/build-linux.txt
           python -m pip check
