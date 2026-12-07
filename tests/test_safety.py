@@ -189,15 +189,55 @@ def test_signature_garbage():
         signing.verify(DATA, "not a signature", PUB)
 
 
-def test_unsigned_release_refused_when_key_set(monkeypatch):
-    monkeypatch.setattr(updater, "UPDATE_PUBKEY", PUB)
-    blob = DATA
+_FILE_SIG = "RUQ/E1NMkamEHuSeIlvIFE4U+DVM0ZV9yKft0tUl9HOMj+rMSD0LUrILBAOuwDI6xhPXOhHUYhsw2+r0LBtJGeYhA0jL/MhjdAM="
+LABELLED = {   # made with: minisign -S -t "<file> 1.2.3" -m f.bin
+    "SpotifyDucker-win64.zip": "gy5f10FjG1E2GilRd2cqfOwgCC7zThfQYu2axXd2nYnHfLmoG3dlHDgl0bmmRWR0bT5PKT0x/uysx4JNBFkbCQ==",
+    "SpotifyDucker-linux-x64.tar.gz":
+        "1aMhJW4CTngAkQcaLpAL08PTPtI+hheId6LR3VAoQZ1Pvx4Zbfpw03acB4hEdi4283aPHuW72SIL2I4Yk3t4CA==",
+}
+
+
+def _labelled_sig(asset):
+    return (f"untrusted comment: signature from minisign secret key\n{_FILE_SIG}\n"
+            f"trusted comment: {asset} 1.2.3\n{LABELLED[asset]}\n")
+
+
+def _serve(monkeypatch, sig):
     import hashlib
+    monkeypatch.setattr(updater, "UPDATE_PUBKEY", PUB)
     monkeypatch.setattr(updater, "_get", lambda url, max_bytes=0: {
-        "sha": hashlib.sha256(blob).hexdigest().encode(), "zip": blob, "sig": SIG.encode()}[url])
-    assert updater._verified("zip", "sha", "sig") == blob
+        "sha": hashlib.sha256(DATA).hexdigest().encode(), "zip": DATA, "sig": sig.encode()}[url])
+
+
+def test_signed_release_for_this_file_and_version_accepted(monkeypatch):
+    _serve(monkeypatch, _labelled_sig(updater.ZIP_ASSET))
+    assert updater._verified("zip", "sha", "sig", "1.2.3") == DATA
+
+
+def test_unsigned_release_refused_when_key_set(monkeypatch):
+    _serve(monkeypatch, _labelled_sig(updater.ZIP_ASSET))
     with pytest.raises(updater.UpdateError):
-        updater._verified("zip", "sha", "")
+        updater._verified("zip", "sha", "", "1.2.3")
+
+
+def test_signature_for_another_version_refused(monkeypatch):
+    """An old signed download re-published under a newer tag."""
+    _serve(monkeypatch, _labelled_sig(updater.ZIP_ASSET))
+    with pytest.raises(updater.UpdateError):
+        updater._verified("zip", "sha", "sig", "9.9.9")
+
+
+def test_signature_for_the_other_platform_refused(monkeypatch):
+    other = next(a for a in LABELLED if a != updater.ZIP_ASSET)
+    _serve(monkeypatch, _labelled_sig(other))
+    with pytest.raises(updater.UpdateError):
+        updater._verified("zip", "sha", "sig", "1.2.3")
+
+
+def test_signature_without_label_refused(monkeypatch):
+    _serve(monkeypatch, SIG)   # valid signature, but minisign's default comment
+    with pytest.raises(updater.UpdateError):
+        updater._verified("zip", "sha", "sig", "1.2.3")
 
 
 # ------------------------------------------------------------- settings repair
