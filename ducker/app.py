@@ -16,6 +16,25 @@ from . import icons, log, testsound
 from .engine import ENGAGED, OFF, Engine
 from .settings import FADE, PAUSE, SettingsStore, app_folder
 
+WM_RBUTTONUP = 0x0205
+
+
+def _tray_icon(*args, **kwargs):
+    """On Windows, pystray rebuilds the menu by destroying it, and doing that from the engine thread
+    while the menu is open makes it close or glitch. So the menu is built on the tray's own thread,
+    just before it opens, and is always up to date."""
+
+    class TrayIcon(pystray.Icon):
+        def _on_notify(self, wparam, lparam):
+            if sys.platform == "win32" and lparam == WM_RBUTTONUP:
+                try:
+                    self._update_menu()
+                except Exception as exc:
+                    log.write(f"Tray menu update failed: {exc!r}")
+            return super()._on_notify(wparam, lparam)
+
+    return TrayIcon(*args, **kwargs)
+
 
 class App:
     MIXER_RETRY_S = 5
@@ -41,7 +60,7 @@ class App:
         self.quick = None
         self._tk_icon = ImageTk.PhotoImage(icons.make_icon(icons.WATCHING, 64))
 
-        self.icon = pystray.Icon(
+        self.icon = _tray_icon(
             "SpotifyDucker", icons.make_icon(icons.WATCHING, 64), "Spotify Ducker", menu=self._menu())
 
     # ------------------------------------------------------------- tray
@@ -99,7 +118,8 @@ class App:
             # Quick status: hover over the tray icon to see what's happening and why.
             tip = "Spotify Ducker\n" + engine.status
             self.icon.title = tip if len(tip) <= 127 else tip[:124] + "..."
-            self.icon.update_menu()
+            if sys.platform != "win32":   # Windows builds the menu fresh each time it opens (see _tray_icon)
+                self.icon.update_menu()
         except Exception as exc:
             log.write(f"Tray update failed: {exc!r}")
 
@@ -321,7 +341,7 @@ class App:
         self._engine_t.start()
         threading.Thread(target=self.icon.run, name="tray", daemon=True).start()
         self._apply_hotkey()
-        if not self.store.current.setup_done:
+        if not self.store.current.setup_done and not self.store.hold_saves:   # locked file: not a first run
             self.root.after(1200, self._open_setup)  # first run: three quick questions
         self.root.after(150, self._pump)
         self.root.mainloop()
@@ -351,7 +371,7 @@ def main():
     if arg("--apply-update"):  # the new version, running from staging, installs itself
         from . import updater
         try:
-            updater.apply_update(arg("--apply-update"))
+            updater.apply_update(arg("--apply-update"), arg("--exe-name"))
         except Exception as exc:
             log.write(f"Installing the update failed: {exc!r}")
         return

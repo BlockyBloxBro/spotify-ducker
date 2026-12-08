@@ -10,6 +10,16 @@ HOTKEY_SUPPORTED = IS_WINDOWS
 EXE_NAME = "SpotifyDucker.exe" if IS_WINDOWS else "SpotifyDucker"
 RELEASE_ASSET = "SpotifyDucker-win64.zip" if IS_WINDOWS else "SpotifyDucker-linux-x64.tar.gz"
 
+
+def is_single_file() -> bool:
+    """The single-file .exe (kept for 0.2.0 updates) unpacks itself into a temporary folder elsewhere,
+    so an "_internal" folder next to it isn't ours (PyInstaller apps all use that name)."""
+    unpacked = getattr(sys, "_MEIPASS", None)
+    if not getattr(sys, "frozen", False) or not unpacked:
+        return False
+    here = os.path.normcase(os.path.dirname(os.path.abspath(sys.executable)))
+    return not os.path.normcase(os.path.abspath(unpacked)).startswith(here + os.sep)
+
 if IS_WINDOWS:
     from .winextras import Hotkey, already_running, get_start_with_windows, set_start_with_windows, wait_for_pid
 

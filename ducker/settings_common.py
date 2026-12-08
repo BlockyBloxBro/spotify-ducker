@@ -125,7 +125,7 @@ class SettingsActions:
         if not path:
             return
         try:
-            with open(path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8-sig") as f:   # -sig: Notepad may add a BOM
                 data = json.load(f)
             new = settings_from_import(data)
         except Exception as exc:

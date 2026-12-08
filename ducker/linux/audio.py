@@ -35,6 +35,16 @@ def _is_system_sound(proplist) -> bool:
     return proplist.get("media.role") in SYSTEM_ROLES
 
 
+def scale_channels(values: list[float], v: float) -> list[float]:
+    """New per-channel volumes averaging v, keeping the stream's left/right balance."""
+    if not values:
+        return [v]
+    now = sum(values) / len(values)
+    if now <= 1e-6:
+        return [v] * len(values)
+    return [max(0.0, min(MAX_VOLUME, x * v / now)) for x in values]
+
+
 class Session:
     def __init__(self, backend, index, key, name, exe_path, corked, is_system=False):
         self._b, self.index, self.key = backend, index, key
@@ -78,8 +88,9 @@ class Session:
         try:
             v = max(0.0, min(MAX_VOLUME, float(v)))   # streams may be set above 100%
             si = self._b.pulse.sink_input_info(self.index)
-            self._b.pulse.volume_set_all_chans(si, v)
-            self._vol, self._vol_at = v, time.monotonic()
+            values = scale_channels(list(si.volume.values), v)
+            self._b.pulse.volume_set(si, pulsectl.PulseVolumeInfo(values))
+            self._vol, self._vol_at = sum(values) / len(values), time.monotonic()
             return True
         except Exception:   # the stream just ended; the engine stops on the next refresh
             return False

@@ -11,16 +11,20 @@ if errorlevel 1 (
 )
 
 echo [1/3] Setting up a private Python environment in .venv ...
-if not exist .venv py -3.12 -m venv .venv || py -3 -m venv .venv
-call .venv\Scripts\activate.bat
+if not exist .venv\Scripts\python.exe (
+  py -3.12 -m venv .venv || py -3 -m venv .venv
+)
+rem Never fall back to your main Python: stop if the private environment isn't there.
+if not exist .venv\Scripts\python.exe goto :fail
+set "VPY=%cd%\.venv\Scripts\python.exe"
 
 echo [2/3] Installing libraries ...
 rem Exact versions, each checked against its SHA-256 (see locks\ and tools\update-locks.sh).
-python -m pip install -q --require-hashes --no-deps -r locks\pip.txt || goto :fail
-pip install --require-hashes --no-deps --only-binary :all: -r locks\build-windows.txt || goto :fail
+"%VPY%" -m pip install -q --require-hashes --no-deps -r locks\pip.txt || goto :fail
+"%VPY%" -m pip install --require-hashes --no-deps --only-binary :all: -r locks\build-windows.txt || goto :fail
 
 echo [3/3] Building the .exe ...
-pyinstaller --noconfirm --clean --onedir --windowed ^
+"%VPY%" -m PyInstaller --noconfirm --clean --onedir --windowed ^
   --name SpotifyDucker --icon assets\app.ico ^
   --collect-all winrt --collect-data customtkinter --hidden-import pycaw.api.audiopolicy ^
   run.pyw || goto :fail
