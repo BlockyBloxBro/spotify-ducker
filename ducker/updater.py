@@ -38,7 +38,7 @@ import zipfile
 
 from . import log
 from .childenv import system_library_path
-from .osal import EXE_NAME, IS_WINDOWS, RELEASE_ASSET
+from .osal import EXE_NAME, IS_WINDOWS, RELEASE_ASSET, is_single_file
 from .version import UPDATE_PUBKEY, UPDATE_REPO, __version__
 
 ZIP_ASSET = RELEASE_ASSET                 # SpotifyDucker-win64.zip or SpotifyDucker-linux-x64.tar.gz
@@ -76,13 +76,43 @@ class _SafeRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+# Where Linux distributions keep the system's trusted certificates. The packaged app's own SSL
+# library looks only where the build machine (Ubuntu) keeps them, which isn't where Fedora, openSUSE
+# and others do. Using the system's own list (not one bundled into the app) keeps it up to date.
+SYSTEM_CA_FILES = (
+    "/etc/ssl/certs/ca-certificates.crt",                 # Debian, Ubuntu, Arch, Gentoo
+    "/etc/pki/tls/certs/ca-bundle.crt",                   # Fedora, RHEL
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",  # Fedora, RHEL (newer)
+    "/etc/ssl/ca-bundle.pem",                             # openSUSE
+    "/etc/ssl/cert.pem",                                  # Alpine, Arch, Void
+)
+
+
+def _ssl_context(ca_files=SYSTEM_CA_FILES) -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    if IS_WINDOWS:   # Windows' own certificate store is always used
+        return ctx
+    paths = ssl.get_default_verify_paths()
+    try:
+        has_dir = bool(paths.capath and os.listdir(paths.capath))
+    except OSError:
+        has_dir = False
+    if paths.cafile or has_dir:
+        return ctx   # the default location works (or you pointed SSL_CERT_FILE / SSL_CERT_DIR somewhere)
+    for f in ca_files:
+        if os.path.isfile(f):
+            ctx.load_verify_locations(cafile=f)
+            break
+    return ctx
+
+
 def _get(url: str, max_bytes: int = 5 * 1024 * 1024) -> bytes:
     if not _allowed(url):
         raise UpdateError(f"Refusing to contact {urllib.parse.urlparse(url).hostname or url}.")
     req = urllib.request.Request(url, headers={"User-Agent": "SpotifyDucker-update-check",
                                                "Accept": "application/vnd.github+json"})
     opener = urllib.request.build_opener(
-        _SafeRedirects, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+        _SafeRedirects, urllib.request.HTTPSHandler(context=_ssl_context()))
     with opener.open(req, timeout=TIMEOUT_S) as r:
         if not _allowed(r.geturl()):   # belt and braces: every hop was already checked above
             raise UpdateError("Download was redirected to an unexpected site.")
@@ -156,6 +186,8 @@ def install_dir():
     if not getattr(sys, "frozen", False):
         return None
     d = os.path.dirname(sys.executable)
+    if is_single_file() and os.path.lexists(os.path.join(d, "_internal")):
+        return None   # the single-file .exe sits next to another app's "_internal": don't touch it
     try:
         with tempfile.TemporaryFile(dir=d):
             pass
@@ -241,8 +273,21 @@ def can_self_install(path: str) -> bool:
 
 def install_and_restart(staged_exe: str) -> None:
     """Start the staged copy; it finishes the install after this copy quits."""
-    subprocess.Popen([staged_exe, "--apply-update", install_dir(), "--wait-for-pid", str(os.getpid())],
+    subprocess.Popen([staged_exe, "--apply-update", install_dir(), "--exe-name", os.path.basename(sys.executable),
+                      "--wait-for-pid", str(os.getpid())],
                      close_fds=True, env=_clean_env())
+
+
+def target_exe_name(name: str | None) -> str:
+    """The file name the app has now (a download may be renamed, e.g. "SpotifyDucker (1).exe"), so
+    the update replaces it rather than leaving it behind. Anything odd falls back to the usual name."""
+    if not name or name != os.path.basename(name) or name in (".", "..") or "/" in name or "\\" in name:
+        return EXE_NAME
+    if IS_WINDOWS and not name.lower().endswith(".exe"):
+        return EXE_NAME
+    if name.lower().startswith("_internal"):
+        return EXE_NAME
+    return name
 
 
 # ---------------------------------------------------------------- run by the new copy
@@ -263,12 +308,12 @@ def _remove(path: str) -> None:
         _retry(os.remove, path)
 
 
-def _swap_in(target_dir: str, src_internal: str, src_exe: str) -> None:
+def _swap_in(target_dir: str, src_internal: str, src_exe: str, exe_name: str = EXE_NAME) -> None:
     """Install without ever leaving a half-deleted app behind:
     copy the new files next to the old ones (*.new), move the old ones aside (*.old), move the new
     ones into place, and only then delete the old ones. If anything fails, the old ones go back."""
     internal = os.path.join(target_dir, "_internal")
-    exe = os.path.join(target_dir, EXE_NAME)
+    exe = os.path.join(target_dir, exe_name)
     new_internal, old_internal = internal + ".new", internal + ".old"
     new_exe, old_exe = exe + ".new", exe + ".old"
     for leftover in (new_internal, new_exe, old_internal, old_exe):   # from an earlier, interrupted try
@@ -325,21 +370,22 @@ def _swap_in(target_dir: str, src_internal: str, src_exe: str) -> None:
             log.write(f"Couldn't delete {p} yet: {exc!r}")
 
 
-def apply_update(target_dir: str) -> None:
+def apply_update(target_dir: str, exe_name: str | None = None) -> None:
     """Runs from the staging folder: install this new version into the app's folder, then start it.
     If installing fails, the old version is kept (or put back) and started again instead."""
     src_dir = os.path.dirname(sys.executable)
-    log.write(f"Installing the update into {target_dir}.")
+    exe_name = target_exe_name(exe_name)
+    log.write(f"Installing the update into {target_dir} as {exe_name}.")
     try:
-        _swap_in(target_dir, os.path.join(src_dir, "_internal"), sys.executable)
+        _swap_in(target_dir, os.path.join(src_dir, "_internal"), sys.executable, exe_name)
     except Exception as exc:
         log.write(f"Installing the update failed, keeping the current version: {exc!r}")
-        old = os.path.join(target_dir, EXE_NAME)
+        old = os.path.join(target_dir, exe_name)
         if os.path.isfile(old):
             subprocess.Popen([old], close_fds=True, env=_clean_env())
         raise
     stage = os.path.dirname(src_dir)
-    subprocess.Popen([os.path.join(target_dir, EXE_NAME), "--cleanup-staging", stage],
+    subprocess.Popen([os.path.join(target_dir, exe_name), "--cleanup-staging", stage],
                      close_fds=True, env=_clean_env())
     log.write("Update installed; starting the new version.")
 
@@ -348,7 +394,7 @@ def cleanup_staging(stage: str) -> None:
     """Delete the staging folder left by an update (only inside our own staging root)."""
     here = install_dir()
     if here:   # leftovers from an update whose old files were still locked
-        for p in (os.path.join(here, "_internal.old"), os.path.join(here, EXE_NAME + ".old")):
+        for p in (os.path.join(here, "_internal.old"), os.path.join(here, target_exe_name(os.path.basename(sys.executable)) + ".old")):
             try:
                 _remove(p)
             except OSError as exc:

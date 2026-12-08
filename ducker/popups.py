@@ -288,10 +288,25 @@ def _dismiss_setup(w):
     _close_setup(w)
 
 
+def _setup_level(w) -> int | None:
+    """The level typed or slid in setup, or None (after saying so) when it isn't a number."""
+    try:
+        return max(0, min(100, int(round(float(w.level.get())))))
+    except Exception:   # the classic setup's box takes any text; tkinter raises TclError for it
+        from tkinter import messagebox
+        messagebox.showerror("Spotify Ducker", "The level in step 1 must be a number from 0 to 100.", parent=w.win)
+        if hasattr(w, "go"):
+            w.go(0)
+        return None
+
+
 def _finish_setup(w, mode):
+    level = _setup_level(w)
+    if level is None:
+        return
     s = w.s
     s.mode = mode
-    s.duck_level = int(w.level.get())
+    s.duck_level = level
     chosen = [proc for _, proc in KNOWN_PLAYERS if w.players[proc].get()] + w.extra_players
     s.music_players = chosen or ["Spotify"]
     s.setup_done = True
@@ -325,6 +340,7 @@ class ClassicQuickLevels(QuickLevels):
         if icon_image is not None:
             self.win.iconphoto(False, icon_image)
         self.win.bind("<Escape>", lambda e: self.close())
+        self.win.protocol("WM_DELETE_WINDOW", self.close)   # the X saves a level you just slid, too
         self._save_job = None
         classic_style(self.win)
         targets = quick_targets(store, get_snapshot)

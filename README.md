@@ -41,6 +41,7 @@ The tray icon uses AppIndicator. On GNOME, install the "AppIndicator and KStatus
 - Settings and the log live in `~/.config/SpotifyDucker`. "Start at login" adds `~/.config/autostart/spotify-ducker.desktop`.
 - The on/off hotkey is Windows-only. Use the tray menu instead.
 - Strict mode (Settings > Options) stops reading loudness entirely and counts an app as playing whenever its stream is running.
+- GNOME may show its microphone icon in the top bar while the app runs. GNOME treats any level meter as recording, including the volume meters this app reads. No microphone is opened and no audio is recorded. Strict mode turns the meters off, and the icon with them.
 
 To run from source: `pip install -r requirements.txt` (PyGObject needs `libgirepository-2.0-dev` and `libcairo2-dev`), then `python3 run.pyw`.
 
