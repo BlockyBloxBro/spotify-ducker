@@ -44,14 +44,18 @@ if sys.platform == "win32":
     )
 elif sys.platform == "darwin":
     ABOUT_ACCESS = (
-        "What it can access: macOS's list of apps that are using audio, and whether each one's sound is "
-        "playing right now. It never records or hears any audio, needs no Screen & System Audio Recording "
-        "permission, and never touches your microphone. It lowers, pauses and resumes Spotify and Apple Music "
-        "through their own AppleScript commands, which macOS asks you to allow once (Privacy & Security > "
-        "Automation). It keeps its settings and a small activity log in ~/Library/Application Support/"
-        "SpotifyDucker, and adds a login item (a file in ~/Library/LaunchAgents) only if you turn on Start at "
-        "login. It opens only the files you pick. It runs without admin rights, and it uses the internet only "
-        "when you press Check for updates."
+        "What it can access: macOS's list of apps that are using audio (Core Audio), and only whether each "
+        "one's sound is playing right now, not how loud it is. For those apps it looks up their name and "
+        "location, to tell apps and games apart. It never records or hears any audio, and never touches your "
+        "microphone. The only macOS permission it asks for is Automation (Privacy & Security > Automation): "
+        "once for Spotify and once for Apple Music, so it can lower, pause and resume them through their own "
+        "AppleScript commands. It can't control any other app this way. It needs no Screen & System Audio "
+        "Recording, Accessibility, Input Monitoring or Full Disk Access permission, and watches no keys (there "
+        "is no hotkey on macOS yet). It keeps its settings and a small activity log in ~/Library/Application "
+        "Support/SpotifyDucker. It adds a login item (one file in ~/Library/LaunchAgents) only if you turn on "
+        "Start at login. It opens only the files you pick. It runs without admin rights and never changes "
+        "its own app. It uses the internet only when you press Check for updates, which saves a verified new "
+        ".dmg to your Downloads folder if you say yes."
     )
 else:
     ABOUT_ACCESS = (
@@ -66,7 +70,9 @@ else:
     )
 
 ABOUT_USAGE = (
-    "Computer use: very light. It checks each app's loudness 30 times a second, typically using "
+    "Computer use: very light. It checks "
+    + ("which apps are playing" if sys.platform == "darwin" else "each app's loudness")
+    + " 30 times a second, typically using "
     "about 1% of one CPU core and about 40 to 80 MB of memory, as a single process. No graphics card use, and no network use unless you check for updates."
 )
 

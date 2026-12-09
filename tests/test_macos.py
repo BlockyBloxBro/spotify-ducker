@@ -298,3 +298,22 @@ def test_a_mac_copy_refuses_files_signed_for_other_platforms(monkeypatch):
         _serve(monkeypatch, _labelled_sig(other))
         with pytest.raises(updater.UpdateError):
             updater._verified("zip", "sha", "sig", "1.2.3")
+
+
+def test_about_tab_lists_the_mac_access(monkeypatch):
+    pytest.importorskip("tkinter")
+    import importlib
+
+    from ducker import settings_common
+    monkeypatch.setattr(sys, "platform", "darwin")
+    try:
+        mac = importlib.reload(settings_common)
+        access, usage = mac.ABOUT_ACCESS, mac.ABOUT_USAGE
+    finally:
+        monkeypatch.undo()
+        importlib.reload(settings_common)
+    assert access.startswith("What it can access: ")   # the Modern window splits on this
+    for must in ("Automation", "Spotify", "Apple Music", "Core Audio", "LaunchAgents",
+                 "Application Support", "Accessibility", "never records", "without admin rights"):
+        assert must in access, must
+    assert "loudness" not in usage

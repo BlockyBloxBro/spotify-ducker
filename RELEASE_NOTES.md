@@ -7,7 +7,7 @@ Already on 0.2.0 or newer? Open Settings > Options > **Check for updates**.
 
 What's new in 0.7.0 (Mac support):
 - **macOS (experimental).** Spotify Ducker now runs on Apple Silicon Macs (M1 or newer) with macOS 14 Sonoma or newer. It lives in the menu bar, and lowers, pauses and resumes Spotify and Apple Music while other apps play sound. Thanks to [@chunkathethicc](https://github.com/chunkathethicc), who wrote the Mac version.
-- On a Mac it needs no admin rights and records no audio. The only permission it asks for is to control Spotify or Music (Privacy & Security > Automation).
+- On a Mac it needs no admin rights and records no audio. The only permission it asks for is to control Spotify or Music (Privacy & Security > Automation). Settings > About lists everything it can access on a Mac.
 - Mac limits for now: only Spotify and Apple Music can be lowered, apps that keep their sound open while silent count as playing (give them an *Ignore* rule), and the on/off hotkey isn't available yet.
 - On a Mac, Check for updates saves the new, verified .dmg to your Downloads folder. Open it and drag the new version over the old one.
 
