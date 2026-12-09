@@ -29,6 +29,7 @@ BILL = (255, 128, 32)
 BILL_DARK = (222, 92, 16)
 BLUSH = (255, 140, 120)
 GEAR = (52, 60, 82)
+GEAR_LIGHT = (92, 104, 134)
 BUD = (250, 250, 250)
 OFF_TINT = 0.55
 
@@ -65,6 +66,16 @@ class _Sticker:
         self.silhouette = ImageChops.lighter(self.silhouette, outer)
         return m
 
+    def fuzz(self, mask):
+        """A soft, felt-like grain over a filled area."""
+        noise = Image.effect_noise((S, S), 40).filter(ImageFilter.GaussianBlur(0.8))
+        shade = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        shade.putalpha(ImageChops.multiply(noise.point(lambda v: max(0, 128 - v) // 3), mask))
+        light = Image.new("RGBA", (S, S), (255, 255, 255, 0))
+        light.putalpha(ImageChops.multiply(noise.point(lambda v: max(0, v - 128) // 3), mask))
+        self.img.alpha_composite(shade)
+        self.img.alpha_composite(light)
+
     def finish(self):
         out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         out.paste(STICKER + (255,), (0, 0), _grow(self.silhouette, BORDER))
@@ -85,53 +96,62 @@ def _make_icon(state: str, size: int) -> Image.Image:
     st = _Sticker()
     ink = INK + (255,)
 
-    # Feet peeking out at the bottom
-    for x in (128, 314):
-        st.shape(lambda d, x=x: d.ellipse((x, 404, x + 76, 466), fill=255), col(BILL))
-
-    # Body: a round head melting into a chubby bottom, with a little tuft on top
+    # Body: one soft, round blob, a touch wider at the bottom, with a little tuft
     def body(d):
-        d.ellipse((112, 70, 400, 330), fill=255)
-        d.ellipse((76, 176, 436, 440), fill=255)
-        d.ellipse((236, 44, 282, 100), fill=255)
-    st.shape(body, col(DUCK))
+        d.ellipse((74, 84, 438, 430), fill=255)
+        d.ellipse((60, 190, 452, 452), fill=255)
+        d.ellipse((232, 52, 276, 104), fill=255)
+    body_mask = st.shape(body, col(DUCK))
+    st.fuzz(body_mask)
     d = ImageDraw.Draw(st.img)
-    d.ellipse((150, 120, 250, 170), fill=col(DUCK_LIGHT) + (255,))          # shine on the head
-    d.arc((290, 272, 390, 372), 20, 120, fill=ink, width=11)                 # wing
+    d.ellipse((140, 118, 236, 160), fill=col(DUCK_LIGHT) + (255,))          # soft shine
+    d.arc((322, 300, 412, 380), 15, 125, fill=ink, width=11)                 # wing
 
-    # Face
-    ey, ex = 214, 86
-    cx = 256
+    # Feet sticking out in front, with toes
+    for x in (130, 300):
+        st.shape(lambda d, x=x: d.ellipse((x, 398, x + 84, 470), fill=255), col(BILL))
+        d = ImageDraw.Draw(st.img)
+        for t in (28, 56):
+            d.line((x + t, 446, x + t, 470), fill=ink, width=8)
+
+    # Face, set low and close together like a chick
+    cx, ey, ex = 256, 236, 74
     for sx in (-1, 1):
+        x = cx + sx * (ex + 40)
+        d.ellipse((x - 26, ey + 22, x + 26, ey + 46), fill=col(BLUSH) + (255,))   # blush
         x = cx + sx * ex
-        d.ellipse((x - 26, ey + 30, x + 26, ey + 56), fill=col(BLUSH) + (255,))   # blush
-        if state in (WATCHING, OFF):     # closed, contented / sleepy
-            d.arc((x - 30, ey - 34, x + 30, ey + 16), 25, 155, fill=ink, width=12)
+        if state in (WATCHING, OFF):     # closed, content
+            d.arc((x - 30, ey - 36, x + 30, ey + 10), 30, 150, fill=ink, width=12)
         else:                            # open, with a glint
-            d.ellipse((x - 20, ey - 26, x + 20, ey + 18), fill=ink)
-            d.ellipse((x - 10, ey - 18, x + 2, ey - 6), fill=(255, 255, 255, 255))
-    # Bill: flat oval with a smile line
-    d.rounded_rectangle((cx - 62 - 10, ey + 6, cx + 62 + 10, ey + 72), radius=34, fill=ink)
-    d.rounded_rectangle((cx - 62, ey + 16, cx + 62, ey + 62), radius=24, fill=col(BILL) + (255,))
-    d.rounded_rectangle((cx - 62, ey + 42, cx + 62, ey + 62), radius=12, fill=col(BILL_DARK) + (255,))
-    d.arc((cx - 50, ey + 10, cx + 50, ey + 46), 20, 160, fill=ink, width=8)
+            d.ellipse((x - 18, ey - 30, x + 18, ey + 10), fill=ink)
+            d.ellipse((x - 9, ey - 22, x + 2, ey - 11), fill=(255, 255, 255, 255))
+    # Bill: a flat oval with a content smile line
+    d.ellipse((cx - 58, ey - 2, cx + 58, ey + 58), fill=ink)
+    d.ellipse((cx - 48, ey + 8, cx + 48, ey + 48), fill=col(BILL) + (255,))
+    d.chord((cx - 48, ey + 8, cx + 48, ey + 48), 20, 160, fill=col(BILL_DARK) + (255,))
+    d.arc((cx - 36, ey + 2, cx + 36, ey + 34), 30, 150, fill=ink, width=7)
 
-    if state == WATCHING:     # headphones: band over the head, cups on both sides
-        st.shape(lambda d: d.arc((70, 40, 442, 330), 195, 345, fill=255, width=30), GEAR, line=10)
-        for x in (88, 424):
-            st.shape(lambda d, x=x: d.rounded_rectangle((x - 44, 160, x + 44, 290), radius=40, fill=255), GEAR)
+    if state == WATCHING:     # chunky over-ear headphones wrapping the head
+        band = (52, 26, 460, 400)
+        st.shape(lambda d: d.arc(band, 190, 350, fill=255, width=46), GEAR, line=11)
+        d = ImageDraw.Draw(st.img)
+        d.arc((band[0] + 12, band[1] + 12, band[2] - 12, band[3] - 12), 200, 340, fill=GEAR_LIGHT + (255,), width=10)
+        for sx in (-1, 1):
+            x = cx + sx * 182
+            st.shape(lambda d, x=x: d.rounded_rectangle((x - 50, 150, x + 50, 312), radius=48, fill=255), GEAR)
             d = ImageDraw.Draw(st.img)
-            d.rounded_rectangle((x - 26, 178, x + 26, 272), radius=26, fill=accent + (255,))
+            d.rounded_rectangle((x - 32 + sx * 6, 170, x + 32 + sx * 6, 292), radius=32, fill=accent + (255,))
+            d.rounded_rectangle((x - 14 + sx * 14, 190, x + 6 + sx * 14, 240), radius=10, fill=(255, 255, 255, 110))
     elif state == LOWERED:    # earbuds with stems
         for sx in (-1, 1):
-            x = cx + sx * 160
-            st.shape(lambda d, x=x, sx=sx: (d.ellipse((x - 40, 136, x + 40, 216), fill=255),
-                                           d.rounded_rectangle((x + sx * 8 - 16, 180, x + sx * 8 + 16, 276), radius=16, fill=255)),
+            x = cx + sx * 168
+            st.shape(lambda d, x=x, sx=sx: (d.ellipse((x - 40, 146, x + 40, 226), fill=255),
+                                           d.rounded_rectangle((x + sx * 8 - 16, 190, x + sx * 8 + 16, 286), radius=16, fill=255)),
                      BUD, line=11)
             d = ImageDraw.Draw(st.img)
-            d.ellipse((x - 22, 154, x + 22, 198), fill=accent + (255,))
+            d.ellipse((x - 22, 164, x + 22, 208), fill=accent + (255,))
     elif state == OFF:        # a "z" floating up
-        st.shape(lambda d: d.line([(352, 40), (432, 40), (352, 120), (432, 120)], fill=255, width=26, joint="curve"),
+        st.shape(lambda d: d.line([(356, 30), (436, 30), (356, 110), (436, 110)], fill=255, width=26, joint="curve"),
                  (226, 232, 240), line=10)
 
     return st.finish().resize((size, size), Image.LANCZOS)
