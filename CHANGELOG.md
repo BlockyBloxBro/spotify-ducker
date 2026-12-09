@@ -2,6 +2,12 @@
 
 What changed in each version of Spotify Ducker, newest first.
 
+## 0.7.0 (Mac support)
+- **macOS (experimental).** Spotify Ducker now runs on Apple Silicon Macs (M1 or newer) with macOS 14 Sonoma or newer. It lives in the menu bar, and lowers, pauses and resumes Spotify and Apple Music while other apps play sound. Thanks to [@chunkathethicc](https://github.com/chunkathethicc), who wrote the Mac version.
+- On a Mac it needs no admin rights and records no audio. The only permission it asks for is to control Spotify or Music (Privacy & Security > Automation). Settings > About lists everything it can access on a Mac.
+- Mac limits for now: only Spotify and Apple Music can be lowered, apps that keep their sound open while silent count as playing (give them an *Ignore* rule), and the on/off hotkey isn't available yet.
+- On a Mac, Check for updates saves the new, verified .dmg to your Downloads folder. Open it and drag the new version over the old one.
+
 ## 0.6.4 (bug fixes)
 - If a music player can't be paused during a call, it's lowered to your main level, even while a game is also playing. Before, it could stay at the game's higher level.
 - Removing a music player from your list while it's lowered no longer makes its volume jump up and down.
