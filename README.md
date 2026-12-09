@@ -47,7 +47,7 @@ How it differs from Windows:
 - **Check for updates** saves the new, verified .dmg in your Downloads folder. Open it and drag the new version over the old one.
 - The on/off hotkey isn't available yet. Use the menu bar icon.
 
-Mac support was contributed by a friend of the project.
+Mac support was contributed by [@chunkathethicc](https://github.com/chunkathethicc).
 
 ## Using it
 
