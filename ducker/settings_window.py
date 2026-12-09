@@ -1,4 +1,4 @@
-"""The settings window, in a modern style (CustomTkinter) that follows Windows' light or dark mode.
+"""The settings window, in a modern style (CustomTkinter) that follows the system's light or dark mode.
 
 Pages (left sidebar): General, App rules, Games, Playing now, Schedule, Options, Activity.
 """
@@ -10,7 +10,21 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from . import ui_theme as T
-from .osal import HOTKEY_SUPPORTED, IS_WINDOWS, STARTUP_LABEL
+from .osal import (
+    BROWSE_APP,
+    DATA_FOLDER,
+    HOTKEY_NOTE,
+    HOTKEY_SUPPORTED,
+    IS_MAC,
+    IS_WINDOWS,
+    OS_NAME,
+    RUNS_QUIETLY,
+    STARTUP_LABEL,
+    SYSTEM_SOUNDS_LABEL,
+    THIS_COMPUTER,
+    TRAY_MENU,
+    pick_title,
+)
 from .settings import DEFAULT, FADE, IGNORE, PAUSE, AppRule, Settings, normalize_name, parse_hhmm
 from .settings_common import ABOUT_ACCESS, ABOUT_USAGE, ABOUT_WHAT, CLASSIC, MODERN, SettingsActions
 
@@ -218,7 +232,7 @@ class SettingsWindow(SettingsActions):
                                       lambda v: f"{v:.1f} s")
         self.threshold = self._slider(c, "Count an app as playing above", s.threshold_pct, 0.2, 10, 0.2,
                                       lambda v: f"{v:.1f}%")
-        self.ignore_sys = self._switch(c, "Ignore Windows system sounds", s.ignore_system_sounds,
+        self.ignore_sys = self._switch(c, SYSTEM_SOUNDS_LABEL, s.ignore_system_sounds,
                                        "Error beeps and notification sounds never affect the music.")
         self._space(c)
 
@@ -243,7 +257,7 @@ class SettingsWindow(SettingsActions):
         self.new_app.pack(side="left")
         self.new_app.bind("<Return>", lambda e: self._add_typed_rule())
         ctk.CTkButton(bar, text="Add", width=70, height=34, command=self._add_typed_rule).pack(side="left", padx=8)
-        T.ghost_button(bar, "Browse for .exe...", self._browse_rule, height=34).pack(side="left")
+        T.ghost_button(bar, BROWSE_APP, self._browse_rule, height=34).pack(side="left")
 
         self.rules_card = self._card(page, "Your rules", "Slide to set how low the music goes for that app.")
         self._rules_first = self.rules_card._next_row
@@ -325,7 +339,7 @@ class SettingsWindow(SettingsActions):
         self._fill_rules()
 
     def _browse_rule(self):
-        path = self._ask_exe("Pick the app's .exe")
+        path = self._ask_exe(pick_title("the app"))
         if path:
             self._add_rule(path, path)
 
@@ -353,7 +367,7 @@ class SettingsWindow(SettingsActions):
         self.new_game.pack(side="left")
         self.new_game.bind("<Return>", lambda e: self._add_typed_game())
         ctk.CTkButton(bar, text="Add", width=70, height=34, command=self._add_typed_game).pack(side="left", padx=8)
-        T.ghost_button(bar, "Browse for .exe...", self._browse_game, height=34).pack(side="left")
+        T.ghost_button(bar, BROWSE_APP, self._browse_game, height=34).pack(side="left")
         self._games_first = self.games_card._next_row
         self._fill_games()
 
@@ -388,7 +402,7 @@ class SettingsWindow(SettingsActions):
         self._fill_games()
 
     def _browse_game(self):
-        path = self._ask_exe("Pick the game's .exe")
+        path = self._ask_exe(pick_title("the game"))
         if path and self._add_unique(self.s.games, path):
             self._fill_games()
 
@@ -506,7 +520,7 @@ class SettingsWindow(SettingsActions):
         self.quiet_end.insert(0, s.quiet_end)
         self.quiet_end.pack(side="left", padx=8)
 
-        c = self._card(page, "Snooze", "Turn the app off for a while. The tray menu and hotkey can do this too.")
+        c = self._card(page, "Snooze", f"Turn the app off for a while. {TRAY_MENU.capitalize()}" + (" and hotkey can" if HOTKEY_SUPPORTED else " can") + " do this too.")
         r = self._row(c)
         box = ctk.CTkFrame(c, fg_color="transparent")
         box.grid(row=r, column=0, columnspan=3, sticky="w", padx=18, pady=(10, 4))
@@ -536,7 +550,7 @@ class SettingsWindow(SettingsActions):
         s = self.s
         c = self._card(page, "On/off hotkey")
         self.hotkey_on = self._switch(c, "Turn the app on and off with a key combo", s.hotkey_enabled,
-                                      None if HOTKEY_SUPPORTED else "Windows only. On Linux, use the tray menu.")
+                                      None if HOTKEY_SUPPORTED else HOTKEY_NOTE)
         r = self._row(c)
         box = ctk.CTkFrame(c, fg_color="transparent")
         box.grid(row=r, column=0, columnspan=3, sticky="w", padx=18, pady=(0, 16))
@@ -548,9 +562,9 @@ class SettingsWindow(SettingsActions):
 
         c = self._card(page, "Startup")
         self.startup = self._switch(c, STARTUP_LABEL, self._startup_on,
-                                    "Runs quietly in the tray when you sign in.")
+                                    f"{RUNS_QUIETLY.capitalize()} when you sign in.")
         self.strict = None
-        if not IS_WINDOWS:
+        if not IS_WINDOWS and not IS_MAC:   # macOS is always "strict": it reads no levels
             self.strict = self._switch(c, "Strict mode (Linux)", s.linux_strict_meter,
                                        "Don't read loudness at all: an app counts as playing whenever its sound "
                                        "stream is running. Less precise; a paused video may keep the music down.")
@@ -560,12 +574,12 @@ class SettingsWindow(SettingsActions):
         r = self._row(self.players_card)
         bar = ctk.CTkFrame(self.players_card, fg_color="transparent")
         bar.grid(row=r, column=0, columnspan=3, sticky="w", padx=18, pady=(10, 6))
-        T.ghost_button(bar, "Browse for .exe...", self._browse_player, height=32).pack(side="left")
+        T.ghost_button(bar, BROWSE_APP, self._browse_player, height=32).pack(side="left")
         self._players_first = self.players_card._next_row
         self._fill_players()
 
         c = self._card(page, "Window style",
-                       "Modern follows Windows' light or dark mode. Classic is the old-school grey look. "
+                       f"Modern follows {OS_NAME}'s light or dark mode. Classic is the old-school grey look. "
                        "Applies the next time a window opens.")
         self.ui_style = ctk.StringVar(value="Classic" if s.ui_style == CLASSIC else "Modern")
         ctk.CTkSegmentedButton(c, values=["Modern", "Classic"], variable=self.ui_style, height=32).grid(
@@ -573,7 +587,7 @@ class SettingsWindow(SettingsActions):
 
         c = self._card(page, "Back up or move your settings",
                        "Export saves your settings to a file you choose. Import loads one, for example on "
-                       "another PC. Only the file you pick is read or written.")
+                       "another computer. Only the file you pick is read or written.")
         r = self._row(c)
         box = ctk.CTkFrame(c, fg_color="transparent")
         box.grid(row=r, column=0, columnspan=3, sticky="w", padx=18, pady=(10, 16))
@@ -594,7 +608,7 @@ class SettingsWindow(SettingsActions):
 
         c = self._card(page, "Privacy",
                        "Works offline (except the update button above), never records audio, needs no admin "
-                       "rights. Settings and a small activity log are kept in your AppData folder.")
+                       "rights. Settings and a small activity log are kept in " + DATA_FOLDER + ".")
         r = self._row(c)
         T.ghost_button(c, "Open settings folder", self._open_folder).grid(row=r, column=0, sticky="w", padx=18, pady=(10, 16))
 
@@ -649,7 +663,7 @@ class SettingsWindow(SettingsActions):
         from . import log
         self._log = log
         c = self._card(page, "What the app did, and why",
-                       "Newest at the bottom. Kept only on this PC, capped at about 256 KB.")
+                       f"Newest at the bottom. Kept only on {THIS_COMPUTER}, capped at about 256 KB.")
         self.activity = ctk.CTkTextbox(c, height=380, font=ctk.CTkFont(family="Consolas", size=12),
                                        wrap="word", fg_color=("#f6f7f9", "#151a24"))
         self.activity.grid(row=self._row(c), column=0, columnspan=3, sticky="ew", padx=14, pady=(10, 6))

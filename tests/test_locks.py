@@ -31,14 +31,15 @@ def _locked(path):
 
 
 @pytest.mark.parametrize("platform,lock", [("win32", "build-windows.txt"), ("linux", "build-linux.txt"),
-                                           ("win32", "test-windows.txt"), ("linux", "test-linux.txt")])
+                                           ("win32", "test-windows.txt"), ("linux", "test-linux.txt"),
+                                           ("darwin", "build-macos.txt"), ("darwin", "test-macos.txt")])
 def test_build_locks_match_requirements(platform, lock):
     locked = _locked(lock)
     for name, version in _pins("requirements-build.txt", platform).items():
         assert locked.get(name) == version, f"{name}: requirements say {version}, {lock} has {locked.get(name)}"
 
 
-@pytest.mark.parametrize("lock", ["test-windows.txt", "test-linux.txt", "dev-linux.txt"])
+@pytest.mark.parametrize("lock", ["test-windows.txt", "test-linux.txt", "test-macos.txt", "dev-linux.txt"])
 def test_tool_locks_match_requirements(lock):
     locked = _locked(lock)
     for name, version in _pins("requirements-dev.txt").items():

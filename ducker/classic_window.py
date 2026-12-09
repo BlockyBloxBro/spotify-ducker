@@ -8,7 +8,20 @@ import tkinter as tk
 from datetime import datetime, timedelta
 from tkinter import messagebox, simpledialog, ttk
 
-from .osal import HOTKEY_SUPPORTED, IS_WINDOWS, STARTUP_LABEL
+from .osal import (
+    BROWSE_APP,
+    DATA_FOLDER,
+    HOTKEY_NOTE,
+    HOTKEY_SUPPORTED,
+    IS_MAC,
+    IS_WINDOWS,
+    RUNS_QUIETLY,
+    STARTUP_LABEL,
+    SYSTEM_SOUNDS_LABEL,
+    THIS_COMPUTER,
+    TRAY_MENU,
+    pick_title,
+)
 from .settings import (
     ACTION_LABELS,
     ACTIONS,
@@ -145,7 +158,7 @@ class ClassicSettingsWindow(SettingsActions):
                                     "ms (skips notification dings)")
         self.threshold = self._spin(f, 12, "Count an app as playing above", s.threshold_pct, 0.1, 50, 0.5, "% loudness")
         self.ignore_sys = tk.BooleanVar(value=s.ignore_system_sounds)
-        ttk.Checkbutton(f, text="Ignore Windows system sounds", variable=self.ignore_sys).grid(
+        ttk.Checkbutton(f, text=SYSTEM_SOUNDS_LABEL, variable=self.ignore_sys).grid(
             row=13, column=0, columnspan=3, sticky="w", **PAD)
 
         ttk.Separator(f).grid(row=14, column=0, columnspan=3, sticky="ew", pady=8)
@@ -198,7 +211,7 @@ class ClassicSettingsWindow(SettingsActions):
         eb = ttk.Frame(ed)
         eb.grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
         ttk.Button(eb, text="Add / update rule", command=self._apply_rule).pack(side="left", padx=(0, 6))
-        ttk.Button(eb, text="Browse for .exe...", command=self._browse_rule).pack(side="left", padx=(0, 6))
+        ttk.Button(eb, text=BROWSE_APP, command=self._browse_rule).pack(side="left", padx=(0, 6))
         ttk.Button(eb, text="Remove", command=self._remove_rule).pack(side="left")
         ttk.Label(apps, text="Leave Music level empty to use the main level.", style="Hint.TLabel").pack(anchor="w", pady=(8, 0))
         self._fill_rules()
@@ -227,7 +240,7 @@ class ClassicSettingsWindow(SettingsActions):
         self._fill_lb(self.games_lb, s.games)
         btns = ttk.Frame(games)
         btns.grid(row=5, column=2, sticky="n")
-        ttk.Button(btns, text="Browse for .exe...", command=self._browse_game).pack(fill="x", pady=2)
+        ttk.Button(btns, text=BROWSE_APP, command=self._browse_game).pack(fill="x", pady=2)
         ttk.Button(btns, text="Type a name...", command=self._type_game).pack(fill="x", pady=2)
         ttk.Button(btns, text="Remove", command=lambda: self._lb_remove(self.games_lb, self.s.games)).pack(fill="x", pady=2)
         ttk.Label(games, text="An app with its own rule on the Apps tab uses that rule instead.",
@@ -278,7 +291,7 @@ class ClassicSettingsWindow(SettingsActions):
     def _apply_rule(self, path=""):
         name = normalize_name(self.rule_app.get())
         if not name:
-            messagebox.showinfo("App rules", "Type an app name or use Browse for .exe first.", parent=self.win)
+            messagebox.showinfo("App rules", f"Type an app name or use {BROWSE_APP.rstrip('.')} first.", parent=self.win)
             return
         lvl = self.rule_level.get().strip()
         level = int(float(lvl)) if lvl.replace(".", "", 1).isdigit() else None
@@ -297,13 +310,13 @@ class ClassicSettingsWindow(SettingsActions):
         self._fill_rules()
 
     def _browse_rule(self):
-        path = self._ask_exe("Pick the app's .exe")
+        path = self._ask_exe(pick_title("the app"))
         if path:
             self.rule_app.set(normalize_name(path))
             self._apply_rule(path=path)
 
     def _browse_game(self):
-        path = self._ask_exe("Pick the game's .exe")
+        path = self._ask_exe(pick_title("the game"))
         if path and self._add_unique(self.s.games, path):
             self._fill_lb(self.games_lb, self.s.games)
 
@@ -413,7 +426,7 @@ class ClassicSettingsWindow(SettingsActions):
                 self._touched.add("enabled")
         until = self.s.snoozed(datetime.now())
         self.snooze_var.set(f"Snoozed until {until:%H:%M} (saved when you press Save)." if until
-                            else "Not snoozed. The tray menu and the hotkey can also snooze or turn it off.")
+                            else f"Not snoozed. {TRAY_MENU.capitalize()}" + (" and the hotkey" if HOTKEY_SUPPORTED else "") + " can also snooze or turn it off.")
 
     # ------------------------------------------------------------ Options
     def _options_tab(self, startup_on):
@@ -427,12 +440,12 @@ class ClassicSettingsWindow(SettingsActions):
         self.hotkey = tk.StringVar(value=s.hotkey)
         ttk.Entry(f, textvariable=self.hotkey, width=18).grid(row=1, column=1, sticky="w")
         if not HOTKEY_SUPPORTED:
-            ttk.Label(f, text="(Windows only; use the tray menu on Linux)", style="Hint.TLabel").grid(row=1, column=2, sticky="w")
+            ttk.Label(f, text=f"({HOTKEY_NOTE})", style="Hint.TLabel").grid(row=1, column=2, sticky="w")
         self.startup = tk.BooleanVar(value=startup_on)
-        ttk.Checkbutton(f, text=f"{STARTUP_LABEL} (runs quietly in the tray)", variable=self.startup).grid(
+        ttk.Checkbutton(f, text=f"{STARTUP_LABEL} ({RUNS_QUIETLY})", variable=self.startup).grid(
             row=2, column=0, columnspan=3, sticky="w", **PAD)
         self.strict = None
-        if not IS_WINDOWS:
+        if not IS_WINDOWS and not IS_MAC:   # macOS is always "strict": it reads no levels
             self.strict = tk.BooleanVar(value=s.linux_strict_meter)
             ttk.Checkbutton(f, text="Strict mode: never read loudness, only whether each app's stream is running",
                             variable=self.strict).grid(row=12, column=0, columnspan=3, sticky="w", **PAD)
@@ -451,7 +464,7 @@ class ClassicSettingsWindow(SettingsActions):
         self._fill_lb(self.players_lb, s.music_players)
         b = ttk.Frame(f)
         b.grid(row=6, column=2, sticky="nw")
-        ttk.Button(b, text="Browse for .exe...", command=self._browse_player).pack(fill="x", pady=2)
+        ttk.Button(b, text=BROWSE_APP, command=self._browse_player).pack(fill="x", pady=2)
         ttk.Button(b, text="Remove", command=lambda: self._lb_remove(self.players_lb, self.s.music_players)).pack(fill="x", pady=2)
 
         ttk.Separator(f).grid(row=7, column=0, columnspan=3, sticky="ew", pady=8)
@@ -468,7 +481,7 @@ class ClassicSettingsWindow(SettingsActions):
         self.update_var = tk.StringVar(value=f"You have version {__version__}. Only checks when you press this.")
         ttk.Label(row, textvariable=self.update_var, style="Hint.TLabel", wraplength=480).pack(side="left", padx=8)
         ttk.Label(f, text="Privacy: offline except the update button, never records audio, needs no admin rights. "
-                  "Settings and a small log are kept in your AppData folder.", style="Hint.TLabel",
+                  f"Settings and a small log are kept in {DATA_FOLDER}.", style="Hint.TLabel",
                   wraplength=640).grid(row=11, column=0, columnspan=3, sticky="w", **PAD)
         row = ttk.Frame(f)
         row.grid(row=13, column=0, columnspan=3, sticky="w", **PAD)
@@ -480,7 +493,7 @@ class ClassicSettingsWindow(SettingsActions):
         f.rowconfigure(6, weight=1)
 
     def _browse_player(self):
-        path = self._ask_exe("Pick the music app's .exe")
+        path = self._ask_exe(pick_title("the music app"))
         if path and self._add_unique(self.s.music_players, path):
             self._fill_lb(self.players_lb, self.s.music_players)
 
@@ -490,7 +503,7 @@ class ClassicSettingsWindow(SettingsActions):
         self._log = log
         f = ttk.Frame(self.nb, padding=12)
         self.nb.add(f, text="Activity")
-        ttk.Label(f, text="What the app did and why, newest at the bottom. Kept only on this PC.",
+        ttk.Label(f, text=f"What the app did and why, newest at the bottom. Kept only on {THIS_COMPUTER}.",
                   style="Hint.TLabel").pack(anchor="w")
         box = ttk.Frame(f)
         box.pack(fill="both", expand=True, pady=6)

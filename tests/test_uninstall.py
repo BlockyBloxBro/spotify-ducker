@@ -20,6 +20,8 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
     app = cfg / "SpotifyDucker"
+    if sys.platform == "darwin":   # settings live in ~/Library/Application Support there, not $APPDATA
+        monkeypatch.setattr(uninstall, "app_folder", lambda: str(app))
     app.mkdir()
     for n in ("settings.json", "settings.json.bad", "log.txt", "log.txt.old"):
         (app / n).write_text("x")

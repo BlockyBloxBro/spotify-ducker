@@ -1,8 +1,8 @@
 # Spotify Ducker
 
-A small tray app for Windows and Linux. When another app starts making sound (a video in your browser, a Teams or Discord call, a game), it lowers or pauses your music. When that sound stops, it brings the music back.
+A small tray (menu bar) app for Windows, Linux and macOS. When another app starts making sound (a video in your browser, a Teams or Discord call, a game), it lowers or pauses your music. When that sound stops, it brings the music back.
 
-The Windows version is in use on real PCs. The Linux version has been tested with real PulseAudio streams in a test machine, but not yet on a desktop, so expect a few rough edges there.
+The Windows version is in use on real PCs. The Linux version has been tested with real PulseAudio streams in a test machine, but not yet on a desktop, so expect a few rough edges there. The macOS version is **experimental**: it does less than the other two (see below), and hasn't had much real-world use yet.
 
 ## Download
 
@@ -30,9 +30,28 @@ The tray icon uses AppIndicator. On GNOME, install the "AppIndicator and KStatus
 - Strict mode (Settings > Options) stops reading loudness entirely and counts an app as playing whenever its stream is running.
 - GNOME may show its microphone icon in the top bar while the app runs. GNOME treats any level meter as recording, including the volume meters this app reads. No microphone is opened and no audio is recorded. Strict mode turns the meters off, and the icon with them.
 
+### macOS (experimental)
+
+Needs an **Apple Silicon Mac** (M1 or newer) with **macOS 14 Sonoma or newer**. No administrator rights are needed.
+
+1. Download `SpotifyDucker-macos-arm64.dmg` from the [latest release](https://github.com/BlockyBloxBro/spotify-ducker/releases/latest) and open it.
+2. Drag **Spotify Ducker** onto the **Applications** shortcut in the window.
+3. Open it from Applications. If macOS says it can't check the app for malicious software, go to System Settings > Privacy & Security, scroll down and click **Open Anyway**. This happens with any app that isn't notarized by Apple.
+4. A round icon with sound bars appears in the menu bar (there's no Dock icon), and the three-step setup opens.
+5. The first time it lowers or pauses your music, macOS asks to let Spotify Ducker control Spotify (or Music). Click **OK**. If you clicked Don't Allow, turn it back on in System Settings > Privacy & Security > Automation.
+
+How it differs from Windows:
+- macOS has no per-app volume mixer, so only **Spotify** and **Apple Music** can be lowered, paused and resumed (through their own AppleScript commands). Fades are a little steppier.
+- macOS only says *whether* each app's sound is playing, not how loud it is. So an app that keeps its sound open while silent (some call apps, a paused video in some browsers) counts as playing, and Playing now shows 0% or 100% instead of a level bar. Give such an app an *Ignore* rule if it keeps your music down.
+- Settings and the log live in `~/Library/Application Support/SpotifyDucker`. "Start at login" adds `~/Library/LaunchAgents/io.github.blockybloxbro.SpotifyDucker.plist`, and only works once the app is in Applications.
+- **Check for updates** saves the new, verified .dmg in your Downloads folder. Open it and drag the new version over the old one.
+- The on/off hotkey isn't available yet. Use the menu bar icon.
+
+Mac support was contributed by a friend of the project.
+
 ## Using it
 
-**Tray icon** (right-click it):
+**Tray icon** (right-click it; on macOS, click the menu bar icon):
 
 | Icon | Meaning |
 |---|---|
@@ -79,8 +98,9 @@ The app is built to touch as little as possible:
 - **Files:** settings live in `%APPDATA%\SpotifyDucker\settings.json`, plus a small `log.txt` (capped at about 256 KB) in the same folder. **Browse for .exe** saves only the name you picked. It never scans your drives.
 - **Registry:** only if you turn on **Start with Windows**, one value under your own `HKCU\...\CurrentVersion\Run` key. Turning it off removes the value.
 - **On Linux:** it asks PulseAudio or PipeWire for the list of app streams and a peak-level number for each (the same meter your sound settings show; no audio is received or saved, and Strict mode turns even this off). It sets your music players' stream volume, pauses and resumes through MPRIS, keeps its files in `~/.config/SpotifyDucker`, and stages updates in `~/.cache/SpotifyDucker/staging`. It runs as your normal user and needs no extra permissions.
+- **On macOS:** it reads Core Audio's list of apps using audio and whether each one's sound is playing right now. No audio is captured, and it needs no Screen & System Audio Recording, Accessibility or microphone permission. The only permission it asks for is Automation, so it can lower, pause and resume Spotify and Apple Music through their AppleScript commands. It keeps its files in `~/Library/Application Support/SpotifyDucker`, adds a LaunchAgent only if you turn on Start at login, and never changes files inside its own app: updates arrive as a verified .dmg in Downloads.
 
-**To remove the app**, open Settings > Options > **Uninstall...**. After you confirm, it puts your music back to normal, closes, and removes its settings and log (`%APPDATA%\SpotifyDucker`), its update cache (`%LOCALAPPDATA%\SpotifyDucker`), the Start with Windows entry, and its own program files (`SpotifyDucker.exe` and `_internal`; the `SpotifyDucker` folder too once it's empty). On Windows the program files are deleted by a small hidden PowerShell helper a moment after the app closes, because a running .exe can't delete itself. It needs no admin rights, and it never touches anything else, such as exported settings or downloaded zips. On Linux the same button removes `~/.config/SpotifyDucker`, `~/.cache/SpotifyDucker`, the autostart file and the program files.
+**To remove the app**, open Settings > Options > **Uninstall...**. After you confirm, it puts your music back to normal, closes, and removes its settings and log (`%APPDATA%\SpotifyDucker`), its update cache (`%LOCALAPPDATA%\SpotifyDucker`), the Start with Windows entry, and its own program files (`SpotifyDucker.exe` and `_internal`; the `SpotifyDucker` folder too once it's empty). On Windows the program files are deleted by a small hidden PowerShell helper a moment after the app closes, because a running .exe can't delete itself. It needs no admin rights, and it never touches anything else, such as exported settings or downloaded zips. On Linux the same button removes `~/.config/SpotifyDucker`, `~/.cache/SpotifyDucker`, the autostart file and the program files. On macOS it removes `~/Library/Application Support/SpotifyDucker`, `~/Library/Caches/SpotifyDucker`, the LaunchAgent and `Spotify Ducker.app` itself (only if it really is this app, and not while it runs from the .dmg).
 
 To keep the app but start fresh, use **Reset to first-run...** next to it: every setting goes back to its default, the activity log is cleared, Start with Windows is turned off, and the first-run setup opens again.
 

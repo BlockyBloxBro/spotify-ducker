@@ -9,6 +9,7 @@ import copy
 import json
 import os
 import shutil
+import sys
 import threading
 import time
 from dataclasses import asdict, dataclass, field, fields
@@ -51,7 +52,10 @@ DEFAULT_GAME_FOLDERS = [
 
 
 def app_folder() -> str:
-    """Windows: %APPDATA%\\SpotifyDucker. Linux: ~/.config/SpotifyDucker."""
+    """Windows: %APPDATA%\\SpotifyDucker. Linux: ~/.config/SpotifyDucker.
+    macOS: ~/Library/Application Support/SpotifyDucker."""
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~/Library/Application Support"), APP_NAME)
     base = os.environ.get("APPDATA") or os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     return os.path.join(base, APP_NAME)
 
@@ -64,7 +68,7 @@ def normalize_name(name: str) -> str:
     """'C:\\Games\\foo.EXE' -> 'foo'. Apps are matched by process name, case-insensitively."""
     name = (name or "").strip().strip('"')
     name = os.path.basename(name.replace("/", "\\").split("\\")[-1])
-    if name.lower().endswith(".exe"):
+    if name.lower().endswith(".exe") or (sys.platform == "darwin" and name.lower().endswith(".app")):
         name = name[:-4]
     return name.strip()
 
