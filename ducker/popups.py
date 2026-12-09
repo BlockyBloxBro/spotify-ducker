@@ -1,17 +1,20 @@
 """Small windows: Quick levels (opened from the tray) and the first-run setup."""
 from __future__ import annotations
 
-import os
 import sys
 from tkinter import filedialog
 
 import customtkinter as ctk
 
 from . import ui_theme as T
-from .osal import STARTUP_LABEL
+from .osal import ICON_HOME, IS_MAC, STARTUP_LABEL, program_types
 from .settings import FADE, IGNORE, PAUSE, AppRule, normalize_name
 
 BROWSE_LABEL = "Another app... (browse for .exe)" if sys.platform == "win32" else "Another app... (browse)"
+
+
+def _onoff_tip(hotkey: str) -> str:
+    return "" if IS_MAC else f" Press {hotkey} any time to turn it on or off."
 
 MAIN = "All other apps (main level)"
 GAMES = "Games"
@@ -149,12 +152,13 @@ class QuickLevels:
             pass
 
 
-KNOWN_PLAYERS = [("Spotify", "Spotify"), ("Apple Music", "AppleMusic"), ("iTunes", "iTunes"),
-                 ("YouTube Music (desktop app)", "YouTube Music")]
+KNOWN_PLAYERS = ([("Spotify", "Spotify"), ("Apple Music", "AppleMusic")] if IS_MAC else   # the two with Mac controls
+                 [("Spotify", "Spotify"), ("Apple Music", "AppleMusic"), ("iTunes", "iTunes"),
+                  ("YouTube Music (desktop app)", "YouTube Music")])
 
 
 class FirstRunSetup:
-    """Three quick steps: lower or pause, which music app, start with Windows."""
+    """Three quick steps: lower or pause, which music app, start at sign-in."""
 
     def __init__(self, root, store, set_startup, on_done, icon_image=None):
         T.apply()
@@ -257,8 +261,7 @@ class FirstRunSetup:
 
     def _step_startup(self):
         self._title("Almost done",
-                    "Spotify Ducker lives by the clock. Right-click the icon for Quick levels, Snooze and "
-                    f"Settings. Press {self.s.hotkey} any time to turn it on or off.")
+                    f"{ICON_HOME} for Quick levels, Snooze and Settings.{_onoff_tip(self.s.hotkey)}")
         ctk.CTkSwitch(self.body, text=f"{STARTUP_LABEL} (recommended)", variable=self.startup).pack(
             anchor="w", padx=20, pady=6)
         ctk.CTkLabel(self.body, text="Tip: open Settings and press 'Play test sound' to see it work.",
@@ -272,12 +275,8 @@ class FirstRunSetup:
 
 
 def _ask_player(parent) -> str:
-    """Browse for a music app: .exe files on Windows, any program on Linux."""
-    if sys.platform == "win32":
-        start, types = os.environ.get("ProgramFiles", os.path.expanduser("~")), [("Programs", "*.exe")]
-    else:
-        start = "/usr/bin" if os.path.isdir("/usr/bin") else os.path.expanduser("~")
-        types = [("All files", "*")]
+    """Browse for a music app: .exe files on Windows, apps in /Applications on macOS, any program on Linux."""
+    start, types = program_types()
     return filedialog.askopenfilename(parent=parent, title="Pick the music app", initialdir=start, filetypes=types)
 
 
@@ -452,8 +451,8 @@ class ClassicFirstRunSetup:
             ttk.Button(b, text=BROWSE_LABEL, command=self._browse).pack(anchor="w", pady=(10, 0))
         else:
             self.head.set("Step 3 of 3: Almost done")
-            ttk.Label(b, text="Spotify Ducker lives by the clock. Right-click the icon for Quick levels, "
-                      f"Snooze and Settings. Press {self.s.hotkey} to turn it on or off.", wraplength=420).pack(anchor="w")
+            ttk.Label(b, text=f"{ICON_HOME} for Quick levels, Snooze and Settings.{_onoff_tip(self.s.hotkey)}",
+                      wraplength=420).pack(anchor="w")
             ttk.Checkbutton(b, text=f"{STARTUP_LABEL} (recommended)", variable=self.startup).pack(anchor="w", pady=(14, 0))
 
     def _browse(self):

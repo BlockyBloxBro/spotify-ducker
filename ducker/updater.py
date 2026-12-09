@@ -38,7 +38,7 @@ import zipfile
 
 from . import log
 from .childenv import system_library_path
-from .osal import EXE_NAME, IS_WINDOWS, RELEASE_ASSET, is_single_file
+from .osal import EXE_NAME, IS_MAC, IS_WINDOWS, RELEASE_ASSET, is_single_file
 from .version import UPDATE_PUBKEY, UPDATE_REPO, __version__
 
 ZIP_ASSET = RELEASE_ASSET                 # SpotifyDucker-win64.zip or SpotifyDucker-linux-x64.tar.gz
@@ -184,6 +184,10 @@ def _verified(url: str, sha_url: str, sig_url: str = "", version: str = "") -> b
 def install_dir():
     """The folder of the running .exe, if this is a packaged build and the folder is writable."""
     if not getattr(sys, "frozen", False):
+        return None
+    if IS_MAC:
+        # Never rewrite files inside a signed .app bundle: the verified .dmg is saved to Downloads
+        # instead, and you drag the new version into Applications.
         return None
     d = os.path.dirname(sys.executable)
     if is_single_file() and os.path.lexists(os.path.join(d, "_internal")):

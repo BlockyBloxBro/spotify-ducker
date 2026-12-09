@@ -197,6 +197,14 @@ LABELLED = {   # made with: minisign -S -t "<file> 1.2.3" -m f.bin
 }
 
 
+@pytest.fixture(autouse=True)
+def _asset_with_a_test_signature(monkeypatch):
+    # On a Mac the app asks for the .dmg, which has no test signature here: check the logic with the
+    # Linux file instead. (test_macos.py checks that a Mac copy refuses the other platforms' files.)
+    if updater.ZIP_ASSET not in LABELLED:
+        monkeypatch.setattr(updater, "ZIP_ASSET", "SpotifyDucker-linux-x64.tar.gz")
+
+
 def _labelled_sig(asset):
     return (f"untrusted comment: signature from minisign secret key\n{_FILE_SIG}\n"
             f"trusted comment: {asset} 1.2.3\n{LABELLED[asset]}\n")

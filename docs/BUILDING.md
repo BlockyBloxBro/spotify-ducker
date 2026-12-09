@@ -15,11 +15,21 @@ To try changes without rebuilding, double-click `run-from-source.bat` instead.
 
 ## Let GitHub build it
 
-In a fork of this repository, the included workflow (`.github/workflows/build.yml`) builds the app on GitHub's Windows and Linux machines on every push. Open the repository's **Actions** tab, click the latest run, and download **windows** or **linux** under Artifacts.
+In a fork of this repository, the included workflow (`.github/workflows/build.yml`) builds the app on GitHub's Windows, Linux and macOS machines on every push. Open the repository's **Actions** tab, click the latest run, and download **windows**, **linux** or **macos** under Artifacts.
 
 ## Linux: run from source
 
 `pip install -r requirements.txt` (PyGObject needs `libgirepository-2.0-dev` and `libcairo2-dev`), then `python3 run.pyw`.
+
+## macOS: build it on your Mac (about 5 minutes)
+
+Needs an Apple Silicon Mac with macOS 14 or newer.
+
+1. Install **Python 3.12** from <https://www.python.org/downloads/>. That version includes Tk, which the windows need.
+2. In Terminal, in this folder, run `./build-mac.sh`. It sets up a private environment in `.venv-mac` from the hash-locked `locks/build-macos.txt`, makes the icon, builds `dist/Spotify Ducker.app`, and packs it into `dist/SpotifyDucker-macos-arm64.dmg` with its `.sha256` file.
+3. The app is ad-hoc signed, which is fine on your own Mac. Other Macs need **Open Anyway** the first time. To share it without that warning you need a paid Apple Developer account: set `MAC_SIGN_IDENTITY` (your "Developer ID Application" certificate) and `NOTARY_PROFILE` (made once with `xcrun notarytool store-credentials`) before running the script. It then signs with the hardened runtime, notarizes and staples the .dmg.
+
+To try changes without building: make a Python 3.12 venv, install `locks/build-macos.txt` with `pip install --require-hashes --no-deps`, then `python run.pyw`. Run this way, the Automation prompt names Terminal instead of Spotify Ducker.
 
 ## How the code is laid out
 
@@ -30,6 +40,9 @@ ducker/
   media.py            pause/play through Windows media controls (winrt)
   media_worker.py     runs pause/play off the engine thread, so a stuck call can't freeze it
   winextras.py        hotkey, start with Windows, single instance
+  linux/              the Linux versions (PulseAudio/PipeWire, MPRIS)
+  macos/              the macOS versions (Core Audio process list, AppleScript, LaunchAgent)
+  osal.py             picks the Windows, Linux or macOS version of each piece
   settings.py         settings and their defaults
   settings_window.py  the Modern settings window (CustomTkinter)
   classic_window.py   the Classic settings window (plain Tkinter)

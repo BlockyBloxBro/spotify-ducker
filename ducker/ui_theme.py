@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import customtkinter as ctk
 
+from .osal import UI_FONT
+
 ACCENT = ("#0f9f8f", "#2dd4bf")
 ACCENT_HOVER = ("#0b8576", "#14b8a6")
 ACCENT_TEXT = ("#ffffff", "#0b1220")
@@ -46,7 +48,7 @@ def apply() -> None:
 
 
 def font(size=13, weight="normal"):
-    return ctk.CTkFont(family="Segoe UI", size=size, weight=weight)
+    return ctk.CTkFont(family=UI_FONT, size=size, weight=weight)
 
 
 def ghost_button(master, text, command, **kw):

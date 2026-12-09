@@ -24,8 +24,10 @@ def settings_from_import(data) -> Settings:
     return Settings.from_dict(data)
 
 ABOUT_WHAT = (
-    "Spotify Ducker sits in your system tray and listens to each app's level meter "
-    "in the volume mixer. "
+    ("Spotify Ducker sits in your menu bar and watches which apps are playing sound. "
+     if sys.platform == "darwin" else
+     "Spotify Ducker sits in your system tray and listens to each app's level meter in the volume mixer. ")
+    +
     "When another app starts making sound, such as a video, a call or a game, it lowers or pauses your "
     "music, then brings it back a few seconds after that sound stops. Your rules decide what each app does."
 )
@@ -39,6 +41,17 @@ if sys.platform == "win32":
         "your sign-in startup only if you turn on Start with Windows. It opens only the files you pick, for "
         "Browse, Import and Export. It runs without admin rights, and it uses the internet only when you press "
         "Check for updates, which asks GitHub for a newer version and downloads one only if you say yes."
+    )
+elif sys.platform == "darwin":
+    ABOUT_ACCESS = (
+        "What it can access: macOS's list of apps that are using audio, and whether each one's sound is "
+        "playing right now. It never records or hears any audio, needs no Screen & System Audio Recording "
+        "permission, and never touches your microphone. It lowers, pauses and resumes Spotify and Apple Music "
+        "through their own AppleScript commands, which macOS asks you to allow once (Privacy & Security > "
+        "Automation). It keeps its settings and a small activity log in ~/Library/Application Support/"
+        "SpotifyDucker, and adds a login item (a file in ~/Library/LaunchAgents) only if you turn on Start at "
+        "login. It opens only the files you pick. It runs without admin rights, and it uses the internet only "
+        "when you press Check for updates."
     )
 else:
     ABOUT_ACCESS = (
@@ -95,12 +108,8 @@ class SettingsActions:
 
     # ------------------------------------------------------------ files
     def _ask_exe(self, title):
-        if sys.platform == "win32":
-            start = os.environ.get("ProgramFiles", os.path.expanduser("~"))
-            types = [("Programs", "*.exe"), ("All files", "*.*")]
-        else:
-            start = "/usr/bin" if os.path.isdir("/usr/bin") else os.path.expanduser("~")
-            types = [("All files", "*")]
+        from .osal import program_types
+        start, types = program_types()
         return filedialog.askopenfilename(parent=self.win, title=title, initialdir=start, filetypes=types)
 
     def _export(self):
@@ -171,7 +180,8 @@ class SettingsActions:
         what = ("your settings, the activity log, update downloads it kept, and the start-at-sign-in "
                 "entry")
         if folder:
-            what += f", and the app itself (the program files in {folder})"
+            what += (f", and the app itself ({folder})" if sys.platform == "darwin"
+                     else f", and the app itself (the program files in {folder})")
         if not messagebox.askyesno(
                 "Uninstall Spotify Ducker",
                 f"This puts your music back to its normal volume, closes the app, and removes {what}."
@@ -186,7 +196,8 @@ class SettingsActions:
         if self.play_test is None:
             return
         ok = self.play_test()
-        self._set_test_status("Playing... watch the tray icon." if ok else "A test is already playing.")
+        where = "menu bar" if sys.platform == "darwin" else "tray"
+        self._set_test_status(f"Playing... watch the {where} icon." if ok else "A test is already playing.")
         self.win.after(9000, lambda: self._set_test_status(""))
 
     # ---------------------------------------------------------- updates

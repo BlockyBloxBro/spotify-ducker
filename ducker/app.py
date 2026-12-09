@@ -107,6 +107,13 @@ class App:
         self.win.open_path(app_folder())
 
     def _on_engine_change(self, engine: Engine):
+        if sys.platform == "darwin":
+            # AppKit objects may only be touched on the main thread: hand the update to the UI loop.
+            self.ui.put(("tray", engine))
+            return
+        self._update_tray(engine)
+
+    def _update_tray(self, engine: Engine):
         if engine.state == OFF:
             state = icons.OFF
         elif engine.state == ENGAGED:
@@ -190,7 +197,9 @@ class App:
 
     def _handle(self, msg) -> bool:
         """Do what the tray menu or hotkey asked. Returns True when the app is quitting."""
-        if isinstance(msg, tuple) and msg[0] == "error":
+        if isinstance(msg, tuple) and msg[0] == "tray":
+            self._update_tray(msg[1])
+        elif isinstance(msg, tuple) and msg[0] == "error":
             from tkinter import messagebox
             self._tell(messagebox.showwarning, msg[1])
         elif msg == "settings":
@@ -233,12 +242,18 @@ class App:
         self.quick = cls(self.root, self.store,
                                  lambda: list(self.engine.snapshot) if self.engine else [], self._tk_icon)
 
+    def _say_ready(self):
+        where = "in the menu bar. Click me" if sys.platform == "darwin" else "by the clock. Right-click me"
+        try:
+            self.icon.notify(f"I'm {where} for options.", "Spotify Ducker is ready")
+        except Exception as exc:   # pystray has no notifications on macOS
+            log.write(f"Couldn't show the ready notification: {exc!r}")
+
     def _open_setup(self):
         from .popups import ClassicFirstRunSetup, FirstRunSetup
         cls = ClassicFirstRunSetup if self._classic() else FirstRunSetup
         cls(self.root, self.store, self.win.set_start_with_windows,
-                      on_done=lambda: self.icon.notify("I'm by the clock. Right-click me for options.",
-                                                       "Spotify Ducker is ready"),
+                      on_done=self._say_ready,
                       icon_image=self._tk_icon)
 
     def _open_settings(self):
@@ -339,7 +354,12 @@ class App:
         log.write("Started.")
         self._engine_t = threading.Thread(target=self._engine_thread, name="engine", daemon=True)
         self._engine_t.start()
-        threading.Thread(target=self.icon.run, name="tray", daemon=True).start()
+        if sys.platform == "darwin":
+            # macOS: the menu bar icon must live on the main thread, which Tk's mainloop owns.
+            # run_detached() sets it up without starting a second event loop; Tk's loop drives it.
+            self.icon.run_detached()
+        else:
+            threading.Thread(target=self.icon.run, name="tray", daemon=True).start()
         self._apply_hotkey()
         if not self.store.current.setup_done and not self.store.hold_saves:   # locked file: not a first run
             self.root.after(1200, self._open_setup)  # first run: three quick questions
@@ -355,8 +375,8 @@ def arg_after(name):
 
 
 def main():
-    if sys.platform not in ("win32", "linux"):
-        print("Spotify Ducker runs on Windows and Linux.")
+    if sys.platform not in ("win32", "linux", "darwin"):
+        print("Spotify Ducker runs on Windows, macOS and Linux.")
         return
     if testsound.FLAG in sys.argv:  # a short-lived copy that only plays the test sound
         sys.exit(testsound.child_main(arg_after(testsound.FLAG)))

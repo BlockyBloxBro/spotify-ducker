@@ -1,9 +1,9 @@
-name: Build and publish (Windows and Linux)
+name: Build and publish (Windows, Linux and macOS)
 
 # Every push to main builds and tests the app.
 # If ducker/version.py has a version that hasn't been released yet, this also creates the
-# vX.Y.Z GitHub release as a DRAFT and attaches SpotifyDucker-win64.zip and SpotifyDucker-linux-x64.tar.gz
-# (the app folders) plus SHA-256 files.
+# vX.Y.Z GitHub release as a DRAFT and attaches SpotifyDucker-win64.zip, SpotifyDucker-linux-x64.tar.gz
+# and SpotifyDucker-macos-arm64.dmg (experimental) plus SHA-256 files.
 # So a release happens only when someone raises the version number (AJ approves each bump).
 
 on:
@@ -170,6 +170,55 @@ jobs:
           name: linux
           path: out/*
 
+  macos:
+    # Experimental. Apple Silicon only: GitHub's macos-15 runners are arm64, and so is locks/build-macos.txt.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false   # don't leave the token in .git/config
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+
+      # Same as Windows and Linux: every package hash-checked, tests and build in separate environments.
+      - name: Install the test environment (hash-checked)
+        run: |
+          python -m venv .venv-test
+          .venv-test/bin/python -m pip install --require-hashes --no-deps -r locks/pip.txt
+          .venv-test/bin/python -m pip install --require-hashes --no-deps --only-binary :all: -r locks/test-macos.txt
+          .venv-test/bin/python -m pip check
+
+      - name: Test the logic
+        run: .venv-test/bin/python -m pytest -q tests
+
+      - name: Audit everything installed, and the exact build list
+        run: |
+          .venv-test/bin/pip-audit --local
+          .venv-test/bin/pip-audit --disable-pip --require-hashes -r locks/build-macos.txt
+
+      - name: Point "Check for updates" at this repository
+        run: sed -i '' 's|^UPDATE_REPO = .*|UPDATE_REPO = "${{ github.repository }}"|' ducker/version.py
+
+      # build-mac.sh makes its own environment (.venv-mac) from locks/build-macos.txt, with no test tools.
+      # No Apple Developer identity is used here, so the app is ad-hoc signed and not notarized.
+      - name: Build the app and the .dmg
+        env:
+          PYTHON: python3.12
+        run: ./build-mac.sh
+
+      - name: Collect the .dmg and its SHA-256 fingerprint
+        run: |
+          mkdir -p out
+          cp dist/SpotifyDucker-macos-arm64.dmg dist/SpotifyDucker-macos-arm64.dmg.sha256 out/
+          ls -la out
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: macos
+          path: out/*
+
   checks:
     # Static checks on every push: lint (ruff), security lint (bandit) and known-vulnerable pins (pip-audit).
     runs-on: ubuntu-24.04
@@ -193,12 +242,12 @@ jobs:
       - name: Bandit (medium and high findings fail the build)
         run: bandit -q -r ducker -ll
 
-      - name: pip-audit (every locked package, Windows and Linux)
+      - name: pip-audit (every locked package, Windows, Linux and macOS)
         run: |
           for f in locks/*.txt; do pip-audit --disable-pip --require-hashes -r "$f"; done
 
   publish:
-    needs: [windows, linux, checks]
+    needs: [windows, linux, macos, checks]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
@@ -264,3 +313,5 @@ jobs:
             out/SpotifyDucker.exe.sha256
             out/SpotifyDucker-linux-x64.tar.gz
             out/SpotifyDucker-linux-x64.tar.gz.sha256
+            out/SpotifyDucker-macos-arm64.dmg
+            out/SpotifyDucker-macos-arm64.dmg.sha256

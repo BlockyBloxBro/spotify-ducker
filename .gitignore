@@ -6,3 +6,5 @@ __pycache__/
 *.whl
 *.minisig
 .venv-*/
+!SpotifyDucker-mac.spec
+assets/AppIcon.icns
